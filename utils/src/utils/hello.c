@@ -58,6 +58,6 @@ int32_t handshake_servidor(int socket_cliente, t_log* logger){
     }
 
     bytes = send(socket_cliente, &resultOk, sizeof(int32_t), 0);
-
+    log_info(logger,"Handshake exitoso!");
     return handshake_recibido;
 }

@@ -15,7 +15,7 @@ int main(int argc, char* argv[]) {
 		return EXIT_FAILURE;
 	}
 	
-	ruta_config = argv[1];
+	char * ruta_config = argv[1];
 	t_config* config = iniciar_config(ruta_config);
 	t_log * logger = iniciar_log(config);
 
@@ -99,7 +99,24 @@ void* atender_cliente(void* arg){
 
 	/*-----------------ATIENDO-AL-CLIENTE---------------*/
 	log_info(logger, "Atiendo al cliente... *sonido de herraminetas trabajando*...");
-    //int32_t handshake_recibido = handshake_servidor(socket_cliente_local, args->logger);
+
+    //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, args->logger);
+
+	/*
+	switch (handshake_recibido)
+	{
+	case PLANIFICADOR:
+		// TODO
+		break;
+	case CORE:
+		// TODO 
+		break;
+	
+	default:
+		// TODO
+		break;
+	}
+	*/
 
 	/*-----------------FIN-DE-ATIENDO-AL-CLIENTE---------------*/
 
