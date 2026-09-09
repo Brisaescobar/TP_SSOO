@@ -102,26 +102,95 @@ void* atender_cliente(void* arg){
 
     //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, args->logger);
 
-	/*
-	switch (handshake_recibido)
-	{
-	case PLANIFICADOR:
-		// TODO
-		break;
-	case CORE:
-		// TODO 
-		break;
 	
-	default:
-		// TODO
+	switch (1 /*handshake_recibido*/)
+	{
+	case PLANIFICADOR:{
+
+		/*-------------------MANEJO-DEL-MENSAJE------------------*/
+		char* contenido = recibir_mensaje(socket_cliente_local);
+
+		log_info(logger, "El mensaje recibido es: %s", contenido);
+		
+		free(contenido);
+		/*-------------------FIN-DE-MANEJO-DEL-MENSAJE------------------*/
+
+		/*----------------ENVIO-DE-MENSAJE-------------*/
+		char* mensaje = readline("Mensaje: ");
+
+		enviar_mensaje(socket_cliente_local, mensaje);
+
+		log_info(logger,"El mensaje: '%s' fue enviado!", mensaje);
+
+		free(mensaje);
+		/*----------------FIN-DE-ENVIO-DE-MENSAJE-------------*/
+
 		break;
 	}
-	*/
+	case CORE:{
+
+		/*-------------------MANEJO-DEL-MENSAJE------------------*/
+		char* contenido = recibir_mensaje(socket_cliente_local);
+
+		log_info(logger, "El mensaje recibido es: %s", contenido);
+		
+		free(contenido);
+		/*-------------------FIN-DE-MANEJO-DEL-MENSAJE------------------*/
+
+		/*----------------ENVIO-DE-MENSAJE-------------*/
+		char* mensaje = readline("Mensaje: ");
+
+		enviar_mensaje(socket_cliente_local, mensaje);
+
+		log_info(logger,"El mensaje: '%s' fue enviado!", mensaje);
+
+		free(mensaje);
+		/*----------------FIN-DE-ENVIO-DE-MENSAJE-------------*/
+
+		break;
+	}
+	
+	default:
+
+		log_warning(logger, "El handshake recibido no encaja con ninguna operacion conocida!");
+		log_info(logger,"Asumo que ya lo atendi"); //despues borro esto!
+
+		break;
+	}
+	
 
 	/*-----------------FIN-DE-ATIENDO-AL-CLIENTE---------------*/
 
 	//close(socket_cliente_local);
 	log_info(logger, "Termine de atender al cliente!");
 	return NULL;
+}
+
+char* recibir_mensaje(int socket_cliente_local){
+	t_paquete* paquete = recibir_paquete(socket_cliente_local);/*recivo todo el magic*/
+
+	t_buffer* buffer = paquete->buffer;
+
+	char* contenido = leer_string_buffer(buffer);
+
+	destruir_paquete(paquete);/*cuando lo dejo de usar lo destruyo*/
+
+	return contenido;
+}
+
+void enviar_mensaje(int socket_cliente_local, char* mensaje){
+
+	uint32_t largo_texto = strlen(mensaje);
+
+	uint32_t tamanio_total_buffer = sizeof(uint32_t) + largo_texto;
+
+	t_buffer* buffer = crear_buffer(tamanio_total_buffer);
+
+	agregar_string_a_buffer(buffer,mensaje);
+
+	t_paquete* paquete = crear_paquete(buffer);
+
+	enviar_paquete(paquete, socket_cliente_local);
+
 }
 
