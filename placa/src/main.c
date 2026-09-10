@@ -188,7 +188,7 @@ void enviar_mensaje(int socket_cliente_local, char* mensaje){
 
 	agregar_string_a_buffer(buffer,mensaje);
 
-	t_paquete* paquete = crear_paquete(buffer);
+	t_paquete* paquete = crear_paquete(buffer, OP_OK);
 
 	enviar_paquete(paquete, socket_cliente_local);
 
