@@ -389,6 +389,12 @@ void enviar_paquete(t_paquete *paquete, int socket_recipiente){
     destruir_paquete(paquete);
 }
 
+void destruir_paquete(t_paquete *paquete){
+    destruir_buffer(paquete->buffer);
+    free(paquete);
+    return;
+}
+
 
 t_paquete *recibir_paquete(int socket_emisor){
     t_paquete* paquete = malloc(sizeof(t_paquete));
