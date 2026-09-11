@@ -81,6 +81,11 @@ typedef struct {
     t_registros_core registros;
 } t_contexto_job;
 
+typedef struct {
+    t_log* logger;
+    int socket_cliente;
+} t_args_thread;
+
 // -------------------------------------------------------
 // Funciones de red
 // -------------------------------------------------------

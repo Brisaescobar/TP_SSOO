@@ -1,6 +1,36 @@
 #ifndef PLANIFICADOR_H_
 #define PLANIFICADOR_H_
 
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <commons/log.h>
+#include <commons/string.h>
+#include <commons/config.h>
+#include <readline/readline.h>
+#include <commons/collections/queue.h>
+#include <stdint.h>
 #include <utils/hello.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <string.h>
+#include <unistd.h>
 
-#endif
+
+typedef struct {
+    uint32_t id;
+    int fd_dispatch;
+    int fd_interrupt;
+    void* job_actual;
+} t_core_conectado;
+
+extern t_log* logger;
+
+// Firmas
+int iniciar_servidor(char* puerto, t_log* logger);
+int esperar_conexion(int socket_servidor, t_log* logger);
+int32_t handshake_servidor(int socket_cliente, t_log* logger);
+void* hilo_servidor(void* hilo);
+
+#endif 
