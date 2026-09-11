@@ -11,7 +11,27 @@ void* atender_cliente(void* arg) {
     int fd_conexion = *(int*) arg;
     free(arg);
 
-    printf("Atendiendo un cliente en un hilo nuevo\n");
+    int codigo_modulo;
+    recv(fd_conexion, &codigo_modulo, sizeof(int), MSG_WAITALL);
+
+    switch (codigo_modulo) {
+        case 0:
+            printf("## Modulo: PLANIFICADOR\n");
+            break;
+        case 1:
+            printf("## Modulo: CORE\n");
+            break;
+        case 2:
+            printf("## Modulo: PLACA\n");
+            break;
+        default:
+            printf("## Modulo desconocido (codigo %d)\n", codigo_modulo);
+            break;
+    }
+
+    int paquete_prueba;
+    recv(fd_conexion, &paquete_prueba, sizeof(int), MSG_WAITALL);
+    printf("Paquete de prueba recibido: %d\n", paquete_prueba);
 
     close(fd_conexion);
     return NULL;
