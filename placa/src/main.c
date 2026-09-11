@@ -26,22 +26,22 @@ int main(int argc, char* argv[]) {
 	/*----------------------SERVIDOR-MULTIHILO---------------------*/
 	int socket_servidor = iniciar_servidor(puerto,logger); /*socket_servidor se queda escuchando todas las conexiones*/
 	leer_consola(logger);
-	int a= 1;
-	while (a)
+	//int a= 1;
+	while (1)
 	{
 		pthread_t atender_cliente_thread;
-		int fd_new_client = -1;
+		int fd_new_client;
 
 		t_args_thread* args = malloc(sizeof(t_args_thread));
 
-		args->socket_cliente = fd_new_client /* = esperar_cliente(socket_servidor, logger);*/;
+		args->socket_cliente = esperar_conexion(socket_servidor, logger);
 		log_info(logger, "Supongo que se conecto un cliente");
 		args->logger = logger; 
 		
 		pthread_create(&atender_cliente_thread, NULL ,(void*) atender_cliente, args);
 
 		pthread_detach(atender_cliente_thread);
-		a=0;
+		//a=0;
 	}
 	
 	/*------------------FIN-DE-SERVIDOR-MULTIHILO------------------*/
@@ -100,52 +100,54 @@ void* atender_cliente(void* arg){
 	/*-----------------ATIENDO-AL-CLIENTE---------------*/
 	log_info(logger, "Atiendo al cliente... *sonido de herraminetas trabajando*...");
 
-    //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, args->logger);
+    t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
 
 	
-	switch (1 /*handshake_recibido*/)
+	switch (handshake_recibido)
 	{
 	case PLANIFICADOR:{
 
 		/*-------------------MANEJO-DEL-MENSAJE------------------*/
-		char* contenido = recibir_mensaje(socket_cliente_local);
+		/*char* contenido = recibir_mensaje(socket_cliente_local);
 
 		log_info(logger, "El mensaje recibido es: %s", contenido);
 		
-		free(contenido);
+		free(contenido);*/
 		/*-------------------FIN-DE-MANEJO-DEL-MENSAJE------------------*/
 
 		/*----------------ENVIO-DE-MENSAJE-------------*/
-		char* mensaje = readline("Mensaje: ");
+		/*char* mensaje = readline("Mensaje: ");
 
 		enviar_mensaje(socket_cliente_local, mensaje);
 
 		log_info(logger,"El mensaje: '%s' fue enviado!", mensaje);
 
-		free(mensaje);
+		free(mensaje);*/
 		/*----------------FIN-DE-ENVIO-DE-MENSAJE-------------*/
+		log_info(logger, "## Módulo: PLANIFICADOR");
 
 		break;
 	}
 	case CORE:{
 
 		/*-------------------MANEJO-DEL-MENSAJE------------------*/
-		char* contenido = recibir_mensaje(socket_cliente_local);
+		/*char* contenido = recibir_mensaje(socket_cliente_local);
 
 		log_info(logger, "El mensaje recibido es: %s", contenido);
 		
-		free(contenido);
+		free(contenido);*/
 		/*-------------------FIN-DE-MANEJO-DEL-MENSAJE------------------*/
 
 		/*----------------ENVIO-DE-MENSAJE-------------*/
-		char* mensaje = readline("Mensaje: ");
+		/*char* mensaje = readline("Mensaje: ");
 
 		enviar_mensaje(socket_cliente_local, mensaje);
 
 		log_info(logger,"El mensaje: '%s' fue enviado!", mensaje);
 
-		free(mensaje);
+		free(mensaje);*/
 		/*----------------FIN-DE-ENVIO-DE-MENSAJE-------------*/
+		log_info(logger, "## Módulo: CORE");
 
 		break;
 	}
@@ -161,7 +163,7 @@ void* atender_cliente(void* arg){
 
 	/*-----------------FIN-DE-ATIENDO-AL-CLIENTE---------------*/
 
-	//close(socket_cliente_local);
+	close(socket_cliente_local);
 	log_info(logger, "Termine de atender al cliente!");
 	return NULL;
 }
