@@ -25,9 +25,11 @@ typedef struct {
     void* job_actual;
 } t_core_conectado;
 
-extern t_log* logger;
-
 // Firmas
+extern t_log* logger;
+extern t_list* lista_cores;
+extern pthread_mutex_t mutex_lista_cores;
+extern sem_t sem_cores_disponibles;
 int iniciar_servidor(char* puerto, t_log* logger);
 int esperar_conexion(int socket_servidor, t_log* logger);
 int32_t handshake_servidor(int socket_cliente, t_log* logger);

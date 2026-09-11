@@ -2,6 +2,9 @@
 #include "planificador.h"
 
 t_log* logger = NULL;
+t_list* lista_cores;
+pthread_mutex_t mutex_lista_cores;
+sem_t sem_cores_disponibles;
 
 int main(int argc, char* argv[]) {
 
@@ -17,8 +20,11 @@ char* ip_storage;
 char* puerto_storage;
 char* log_level_str;
 
+//Inicializar listas y sincronización
+lista_cores = list_create();
+pthread_mutex_init(&mutex_lista_cores, NULL);    
+sem_init(&sem_cores_disponibles, 0, 0);
 
-t_log* logger = NULL;
 t_config* config = config_create(argv[1]);
 
 

@@ -3,35 +3,30 @@
 
 void* hilo_servidor(void* generico) {
     int servidor_fd = *(int*) generico;
-    int32_t tipo_modulo;
     
     while(true) {
         int cliente_fd = esperar_conexion(servidor_fd, logger);
-        tipo_modulo = handshake_servidor(cliente_fd, logger);
+        int32_t tipo_modulo = handshake_servidor(cliente_fd, logger);
 
-        if (tipo_modulo == 1) { // Dispatch
-            uint32_t id_core_recibido;
-            recv(cliente_fd, &id_core_recibido, sizeof(uint32_t), MSG_WAITALL);
-
-            t_core_conectado* nuevo_core = malloc(sizeof(t_core_conectado));
-            nuevo_core->id = id_core_recibido;
-            nuevo_core->fd_dispatch = cliente_fd;
-            nuevo_core->fd_interrupt = -1;
-            nuevo_core->job_actual = NULL;
+        if (tipo_modulo == CORE) { 
+        
+            t_paquete* paquete = recibir_paquete(cliente_fd);
             
+            if (paquete != NULL && paquete->codigo_operacion == OP_OK) {
+                // ID usando la función de utils
+                uint32_t id_core_recibido = leer_uint32_buffer(paquete->buffer);
+                log_info(logger, "## Módulo: Core %d Conectado (Dispatch)", id_core_recibido);
 
-            log_info(logger, "## Módulo: Core %d Conectado (Dispatch)", nuevo_core->id);
 
-        } else if (tipo_modulo == 2) { // Interrupt
-            uint32_t id_core_recibido;
-            recv(cliente_fd, &id_core_recibido, sizeof(uint32_t), MSG_WAITALL);
+                destruir_paquete(paquete);
 
-            // Logica para ver que core se conecta
-            log_info(logger, "## Módulo: Core %d Conectado (Interrupt)", id_core_recibido);
-
-        } else {
-            log_warning(logger, "Módulo desconocido intentó conectarse (FD %d)", cliente_fd);
-            close(cliente_fd);
+                // 3. Devolver un paquete de respuesta para destrabar al Core (Checkpoint 1)
+                t_buffer* buffer_resp = crear_buffer(0);
+                t_paquete* paq_resp = crear_paquete(buffer_resp, OP_OK);
+                enviar_paquete(paq_resp, cliente_fd);
+            } else {
+                log_warning(logger, "Error al recibir paquete de inicialización del Core");
+            }
         }
     }
     return NULL;

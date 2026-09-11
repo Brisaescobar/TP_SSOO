@@ -4,7 +4,7 @@
 typedef struct {
     t_log* logger;
     int socket_cliente;
-} t_args_thread;
+}t_args_thread;
 
 /*---------------------FUNCIONES-DE-INICIO----------------------*/
 t_config* iniciar_config(char* ruta);
