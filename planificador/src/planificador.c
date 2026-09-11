@@ -1,10 +1,12 @@
 #include <utils/hello.h>
 #include "planificador.h"
 
+t_log* logger = NULL;
+
 int main(int argc, char* argv[]) {
 
 if (argc != 3){
-    printf("Error, cantidad de argumentos invalidos")
+    printf("Error, cantidad de argumentos invalidos");
     abort();
 }
 
@@ -13,7 +15,6 @@ char* ip_placa;
 char* puerto_placa;
 char* ip_storage;
 char* puerto_storage;
-char* log_level;
 char* log_level_str;
 
 
@@ -52,6 +53,38 @@ if (config != NULL &&
         if (config != NULL) config_destroy(config);
         abort();
     }
+
+    // Conexion a la placa (Como cliente)
+    int fd_placa = crear_conexion(ip_placa, puerto_placa);
+    if (fd_placa != -1) {
+        // Asumiendo que el ID del Planificador sea 0 
+        handshake_cliente(fd_placa, 0, logger); 
+        log_info(logger, "Conectado a la Placa exitosamente");
+    } else {
+        log_error(logger, "Error al conectar con la Placa. Verifique que el módulo esté corriendo.");
+        abort();
+    }
+
+    // Conexion al storage (Como cliente)
+    int fd_storage = crear_conexion(ip_storage, puerto_storage);
+    if (fd_storage != -1) {
+        handshake_cliente(fd_storage, 0, logger);
+        log_info(logger, "Conectado al Storage exitosamente");
+    } else {
+        log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
+    }
+
+    // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
+    int fd_servidor = iniciar_servidor(puerto_escucha, logger);
+
+    // hilo servidor para aceptar cores concurrentemente
+    pthread_t thread_servidor;
+    pthread_create(&thread_servidor, NULL, hilo_servidor, &fd_servidor);
+    
+    // join para que el hilo principal espere al hilo servidor (que corre while(true))
+    pthread_join(thread_servidor, NULL);
+
+
     log_destroy(logger);
     config_destroy(config);
     return 0;
