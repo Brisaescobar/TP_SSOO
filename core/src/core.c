@@ -46,19 +46,19 @@ int main(int argc, char* argv[]) {
     // ------------------------- 
     //  Conexiones
     // ------------------------- 
-    int planificador = crear_conexion(
+    planificador = crear_conexion(
         config_get_string_value(config, "IP_PLANIFICADOR"),
         config_get_string_value(config, "PUERTO_PLANIFICADOR"));
-
-    handshake_cliente(planificador, CORE, logger);
-    log_info(logger, "## Conectado a planificador exitosamente");
 
     if (planificador < 0) {
         log_error(logger, "No se pudo conectar al planificador");
     return EXIT_FAILURE;
     }
+    
+    handshake_cliente(planificador, CORE, logger);
+    log_info(logger, "## Conectado a planificador exitosamente");
 
-    int placa = crear_conexion(
+    placa = crear_conexion(
         config_get_string_value(config, "IP_PLACA"),
         config_get_string_value(config, "PUERTO_PLACA"));
 
@@ -85,7 +85,7 @@ int main(int argc, char* argv[]) {
     // ------------------------- 
     //  Limpieza
     // ------------------------- 
-        //close(planificador);
+        close(planificador);
         close(placa);
         config_destroy(config);
         log_destroy(logger);

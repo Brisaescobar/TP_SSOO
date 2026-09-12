@@ -2,6 +2,9 @@
 #include "planificador.h"
 
 t_log* logger = NULL;
+t_list* lista_cores;
+pthread_mutex_t mutex_lista_cores;
+sem_t sem_cores_disponibles;
 
 int main(int argc, char* argv[]) {
 
@@ -17,8 +20,11 @@ char* ip_storage;
 char* puerto_storage;
 char* log_level_str;
 
+//Inicializar listas y sincronización
+lista_cores = list_create();
+pthread_mutex_init(&mutex_lista_cores, NULL);    
+sem_init(&sem_cores_disponibles, 0, 0);
 
-t_log* logger = NULL;
 t_config* config = config_create(argv[1]);
 
 
@@ -58,7 +64,7 @@ if (config != NULL &&
     int fd_placa = crear_conexion(ip_placa, puerto_placa);
     if (fd_placa != -1) {
         // Asumiendo que el ID del Planificador sea 0 
-        handshake_cliente(fd_placa, 0, logger); 
+        handshake_cliente(fd_placa, PLANIFICADOR, logger); 
         log_info(logger, "Conectado a la Placa exitosamente");
     } else {
         log_error(logger, "Error al conectar con la Placa. Verifique que el módulo esté corriendo.");
@@ -66,13 +72,13 @@ if (config != NULL &&
     }
 
     // Conexion al storage (Como cliente)
-    /*int fd_storage = crear_conexion(ip_storage, puerto_storage);
+    int fd_storage = crear_conexion(ip_storage, puerto_storage);
     if (fd_storage != -1) {
-        handshake_cliente(fd_storage, 0, logger);
+        handshake_cliente(fd_storage, PLANIFICADOR, logger);
         log_info(logger, "Conectado al Storage exitosamente");
     } else {
         log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
-    }*/
+    }
 
     // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
     int fd_servidor = iniciar_servidor(puerto_escucha, logger);
