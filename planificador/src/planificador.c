@@ -60,6 +60,14 @@ if (config != NULL &&
         abort();
     }
 
+    // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
+    int fd_servidor = iniciar_servidor(puerto_escucha, logger);
+    //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
+    
+    // hilo servidor para aceptar cores concurrentemente
+    pthread_t thread_servidor;
+    pthread_create(&thread_servidor, NULL, hilo_servidor, &fd_servidor);
+
     // Conexion a la placa (Como cliente)
     int fd_placa = crear_conexion(ip_placa, puerto_placa);
     if (fd_placa != -1) {
@@ -80,16 +88,8 @@ if (config != NULL &&
         log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
     }
 
-    // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
-    int fd_servidor = iniciar_servidor(puerto_escucha, logger);
-    //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
-    // hilo servidor para aceptar cores concurrentemente
-    pthread_t thread_servidor;
-    pthread_create(&thread_servidor, NULL, hilo_servidor, &fd_servidor);
-    
     // join para que el hilo principal espere al hilo servidor (que corre while(true))
     pthread_join(thread_servidor, NULL);
-
 
     log_destroy(logger);
     config_destroy(config);
