@@ -36,9 +36,14 @@ void* atender_cliente(void* arg) {
     close(fd_conexion);
     return NULL;
 }
-int main() {
+int main(int argc, char* argv[]) {
+        if (argc < 2) {
+        printf("Uso: %s storage.config\n", argv[0]);
+       printf("Ejemplo: ./bin/storage storage.config\n");
+        return 1;
+    }
     printf("Iniciando Storage...\n");
-    t_config* config = config_create("storage.config");
+    t_config* config = config_create(argv[1]);
 int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     int socket_escucha = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in direccion;
