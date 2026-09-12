@@ -70,16 +70,16 @@ if (config != NULL &&
         log_error(logger, "Error al conectar con la Placa. Verifique que el módulo esté corriendo.");
         abort();
     }
-
+    /*
     // Conexion al storage (Como cliente)
-    /*int fd_storage = crear_conexion(ip_storage, puerto_storage);
+    int fd_storage = crear_conexion(ip_storage, puerto_storage);
     if (fd_storage != -1) {
         handshake_cliente(fd_storage, 0, logger);
         log_info(logger, "Conectado al Storage exitosamente");
     } else {
         log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
-    }*/
-
+    }
+    */
     // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
     int fd_servidor = iniciar_servidor(puerto_escucha, logger);
     //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
