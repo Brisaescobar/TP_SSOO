@@ -6,7 +6,7 @@
 //  Variables globales
 // ------------------------- 
 uint32_t    core_id = 0;
-t_log*      logger  = NULL;
+t_log*      logger_core  = NULL;
 t_config*   config  = NULL;
 int         planificador = -1;
 int         placa = -1;
@@ -24,7 +24,7 @@ int main(int argc, char* argv[]) {
 
 
     // ------------------------- 
-    //  Configuracion y logger
+    //  Configuracion y logger_core
     // ------------------------- 
     config = config_create(argv[1]);
     if (!config) { 
@@ -40,8 +40,8 @@ int main(int argc, char* argv[]) {
 
     char nombre_log[64];
     snprintf (nombre_log, sizeof(nombre_log), "core_%u.log", core_id);
-    logger = log_create(nombre_log, "CORE", true, log_level_from_string(config_get_string_value(config, "LOG_LEVEL")));
-    log_info(logger, "## Core %u iniciando ...", core_id);
+    logger_core = log_create(nombre_log, "CORE", true, log_level_from_string(config_get_string_value(config, "LOG_LEVEL")));
+    log_info(logger_core, "## Core %u iniciando ...", core_id);
 
     // ------------------------- 
     //  Conexiones
@@ -50,15 +50,15 @@ int main(int argc, char* argv[]) {
         config_get_string_value(config, "IP_PLANIFICADOR"),
         config_get_string_value(config, "PUERTO_PLANIFICADOR"));
 
-    handshake_cliente(planificador, CORE, logger);
-    log_info(logger, "## Conectado a planificador exitosamente");
+    handshake_cliente(planificador, CORE, logger_core);
+    log_info(logger_core, "## Conectado a planificador exitosamente");
 
     int placa = crear_conexion(
         config_get_string_value(config, "IP_PLACA"),
         config_get_string_value(config, "PUERTO_PLACA"));
 
-    handshake_cliente(placa, CORE, logger);
-    log_info(logger, "## Conectado a placa exitosamente");
+    handshake_cliente(placa, CORE, logger_core);
+    log_info(logger_core, "## Conectado a placa exitosamente");
 
 
     t_buffer* buffer = crear_buffer(sizeof(uint32_t));
@@ -67,14 +67,14 @@ int main(int argc, char* argv[]) {
 
     t_paquete* respuesta = recibir_paquete(planificador); 
     if (respuesta) {
-        log_info(logger, "## Paquete enviado y recibido correctamente");
+        log_info(logger_core, "## Paquete enviado y recibido correctamente");
         destruir_paquete(respuesta);
     } else {
-        log_error(logger, "## Error: No llego la respuesta Marta");
+        log_error(logger_core, "## Error: No llego la respuesta Marta");
     }
 
   
-    log_info(logger, "## Core %u CP1 completo.", core_id);
+    log_info(logger_core, "## Core %u CP1 completo.", core_id);
     pause();  
 
     // ------------------------- 
@@ -83,7 +83,7 @@ int main(int argc, char* argv[]) {
         close(planificador);
         close(placa);
         config_destroy(config);
-        log_destroy(logger);
+        log_destroy(logger_core);
 
     return EXIT_SUCCESS;
 }
