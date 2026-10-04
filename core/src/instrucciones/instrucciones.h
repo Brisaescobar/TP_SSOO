@@ -8,7 +8,7 @@
 //  CICLO DE INSTRUCCION
 // ----------------------------
 
-void ciclo_instruccion();
+void ciclo_instruccion(void);
 char* fetch(void);
 void ejecutar_instruccion(char* instruccion);
 
@@ -17,5 +17,14 @@ void ejecutar_instruccion(char* instruccion);
 // ----------------------------
 
 void enviar_syscall(char* instruccion);
+
+
+// ----------------------------
+// REGISTROS
+// ----------------------------
+
+uint32_t* obtener_registro(const char* nombre);
+uint32_t  resolver_valor(const char* token);
+
 
 #endif
