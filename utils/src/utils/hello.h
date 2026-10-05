@@ -18,6 +18,8 @@
 #include <commons/collections/dictionary.h>
 #include <semaphore.h>
 #include <pthread.h>
+#include <sys/types.h>
+#include <stdint.h>
 
 /**
 * @brief Imprime un saludo por consola
@@ -76,6 +78,24 @@ typedef struct {
 } t_paquete;
 
 // -------------------------------------------------------
+// Registros del core (necesario para contexto_job)
+// -------------------------------------------------------
+typedef struct {
+    uint32_t registros[8];
+} t_registros_core;
+
+typedef struct {
+    uint32_t         jid;
+    t_registros_core registros;
+} t_contexto_job;
+
+typedef struct {
+    t_log* logger;
+    int socket_cliente;
+} t_args_thread;
+
+
+// -------------------------------------------------------
 // Funciones de red 
 // -------------------------------------------------------
 int     crear_conexion(char* ip, char* puerto);
@@ -115,5 +135,9 @@ t_paquete* recibir_paquete(int socket_emisor);  // NULL = conexión cerrada
 void            enviar_contexto_job(int fd, t_contexto_job* ctx, t_cod_operacion op);
 t_contexto_job* recibir_contexto_job(int fd);
 
+// -------------------------------------------------------
+// Misc
+// -------------------------------------------------------
+void saludar(char* quien);
 
 #endif
