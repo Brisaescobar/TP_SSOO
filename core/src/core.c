@@ -1,6 +1,6 @@
 #include <utils/hello.h>
 #include <core.h>
-
+#include <instrucciones/instrucciones.h>
 
 // ------------------------- 
 //  Variables globales
@@ -10,6 +10,67 @@ t_log*      logger_core  = NULL;
 t_config*   config  = NULL;
 int         planificador = -1;
 int         placa = -1;
+
+t_contexto_job contexto_actual;
+int desalojar = 0;
+int core_activo = 1;
+
+int hay_interrupcion = 0;
+uint32_t jid_interrupcion = 0;
+pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
+
+sem_t sem_job;
+sem_t sem_respuesta_syscall;
+
+// ------------------------- 
+//  Hilo que escucha al planificador
+// ------------------------- 
+
+static void atender_despacho_job (t_paquete* paquete){
+    contexto_actual.jid = leer_uint32_buffer(paquete->buffer);
+    leer_buffer(paquete->buffer, &contexto_actual.registros, sizeof(t_registros_core));
+
+    pthread_mutex_lock(&mutex_interrupcion);
+    hay_interrupcion = 0;
+    pthread_mutex_unlock(&mutex_interrupcion);
+
+    sem_post(&sem_job);
+}
+
+static void atender_interrupcion (t_paquete* paquete){
+    pthread_mutex_lock(&mutex_interrupcion);
+    jid_interrupcion = leer_uint32_buffer(paquete->buffer);
+    hay_interrupcion = 1;
+    pthread_mutex_unlock(&mutex_interrupcion);
+}
+
+static void* hilo_escucha_planificador (void* arg) {
+    while (1) {
+        t_paquete* paquete = recibir_paquete(planificador);
+        if (paquete == NULL) {
+            log_warning(logger_core, "## PLanificador desconectado, finalizando COre");
+            core_activo = 0;
+            sem_post(&sem_job);
+            sem_post(&sem_respuesta_syscall);
+            return NULL;
+        }
+
+        switch (paquete->codigo_operacion) {
+        case OP_DESPACHAR_JOB: atender_despacho_job(paquete);
+            break;
+        case OP_INTERRUPCION: atender_interrupcion(paquete);
+            break;
+        case OP_OK: sem_post(&sem_respuesta_syscall);
+            break;
+        default:log_debug(logger_core, "PAquete inesperado: %d", paquete->codigo_operacion);
+            break;
+        }
+
+        destruir_paquete(paquete);
+    }
+    return NULL;
+}
+
 
 // ------------------------- 
 //  Inicializacion
@@ -46,19 +107,19 @@ int main(int argc, char* argv[]) {
     // ------------------------- 
     //  Conexiones
     // ------------------------- 
-    int planificador = crear_conexion(
+    planificador = crear_conexion(
         config_get_string_value(config, "IP_PLANIFICADOR"),
         config_get_string_value(config, "PUERTO_PLANIFICADOR"));
 
     handshake_cliente(planificador, CORE, logger_core);
-    log_info(logger_core, "## Conectado a planificador exitosamente");
+    log_info(logger_core, "## Conectado a Planificador exitosamente");
 
-    int placa = crear_conexion(
+    placa = crear_conexion(
         config_get_string_value(config, "IP_PLACA"),
         config_get_string_value(config, "PUERTO_PLACA"));
 
     handshake_cliente(placa, CORE, logger_core);
-    log_info(logger_core, "## Conectado a placa exitosamente");
+    log_info(logger_core, "## Conectado a Placa exitosamente");
 
 
     t_buffer* buffer = crear_buffer(sizeof(uint32_t));
@@ -73,17 +134,32 @@ int main(int argc, char* argv[]) {
         log_error(logger_core, "## Error: No llego la respuesta Marta");
     }
 
-  
-    log_info(logger_core, "## Core %u CP1 completo.", core_id);
-    pause();  
+    // ------------------------- 
+    //  Esperar Jobs
+    // ------------------------- 
+    sem_init(&sem_job, 0, 0);
+    sem_init(&sem_respuesta_syscall, 0, 0);
+
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, hilo_escucha_planificador, NULL);
+    pthread_detach(hilo);
+
+    log_info(logger_core, "## Core %u esperando Jobs", core_id);
+    while(1){
+        sem_wait(&sem_job);            // lo libera el hilo de escucha al recibir un job
+        if (!core_activo) break;       // el planificador se desconecto
+
+        desalojar = 0;
+        ciclo_instruccion();
+    }
 
     // ------------------------- 
     //  Limpieza
     // ------------------------- 
-        close(planificador);
-        close(placa);
-        config_destroy(config);
-        log_destroy(logger_core);
+    close(planificador);
+    close(placa);
+    config_destroy(config);
+    log_destroy(logger_core);
 
     return EXIT_SUCCESS;
 }

@@ -10,12 +10,12 @@
 void ciclo_instruccion() {
     while(!desalojar) {
         
-        uint32_t pc_anterior = contexto_actual.registros_cpu.pc;
+        uint32_t pc_anterior = contexto_actual.registros.pc;
         
         //FETCH
         char* instruccion = fetch(); 
         if(instruccion == NULL) {
-            desalojar = 1: 
+            desalojar = 1; 
             break;
         }
 
@@ -28,7 +28,7 @@ void ciclo_instruccion() {
         }
 
         // Check Interrupt
-        if (hay_interrupcion){
+        /*if (hay_interrupcion){
             hay_interrupcion = 0;
             desalojar = 1;
 
@@ -40,35 +40,10 @@ void ciclo_instruccion() {
             agregar_uint8_a_buffer(buffer, (uint8_t)FIN_QUANTUM);
             agregar_a_buffer(buffer, %contexto_actual.registros, sizeof(t_registros_core));
             enviar_paquete(crear_paquete(buffer, OP_DEVOLVER_JOB), fd_planificador);
-        }
+        }*/
+        //Check Interrupt
+        if (!desalojar) check_interrupt();
     }
-}
-
-// ----------------------------
-// OBTENER REGISTRO
-// ----------------------------
-uint32_t* obtener_registro(const char* nombre) {
-    if (strcmp(nombre, "PC") == 0) return &contexto_actual.registros.pc;
-    if (strcmp(nombre, "P0") == 0) return &contexto_actual.registros.p0;
-    if (strcmp(nombre, "P1") == 0) return &contexto_actual.registros.p1;
-    if (strcmp(nombre, "P2") == 0) return &contexto_actual.registros.p2;
-    if (strcmp(nombre, "P3") == 0) return &contexto_actual.registros.p3;
-    if (strcmp(nombre, "P4") == 0) return &contexto_actual.registros.p4;
-    if (strcmp(nombre, "P5") == 0) return &contexto_actual.registros.p5;
-    if (strcmp(nombre, "AX") == 0) return &contexto_actual.registros.ax;
-    if (strcmp(nombre, "BX") == 0) return &contexto_actual.registros.bx;
-    if (strcmp(nombre, "CX") == 0) return &contexto_actual.registros.cx;
-    if (strcmp(nombre, "DX") == 0) return &contexto_actual.registros.dx;
-    if (strcmp(nombre, "E1") == 0) return &contexto_actual.registros.e1;
-    if (strcmp(nombre, "E2") == 0) return &contexto_actual.registros.e2;
-    if (strcmp(nombre, "E3") == 0) return &contexto_actual.registros.e3;
-    return NULL;
-}
-
-uint32_t resolver_valor (const char* token) {
-    uint32_t* ptr = obtener_registro(token); 
-    if (ptr != NULL) return *ptr;
-    return (uint32_t) atoi (token);
 }
 
 // ----------------------------
@@ -76,19 +51,19 @@ uint32_t resolver_valor (const char* token) {
 // ----------------------------
 
 char* fetch (void) {
-    log_info(logger_core, "## JID: %u FETCH - Program Counter: %u", 
-    contexto_actual.jid, contexto_actual.registros_cpu.pc);
+    log_info(logger_core, "## JID: %u - FETCH - Program Counter: %u", 
+            contexto_actual.jid, contexto_actual.registros.pc);
 
     t_buffer* buffer = crear_buffer(sizeof(uint32_t)*2);
     agregar_uint32_a_buffer(buffer, contexto_actual.jid);
-    agregar_uint32_a_buffer(buffer, contexto_actual.registros_core.pc);
+    agregar_uint32_a_buffer(buffer, contexto_actual.registros.pc);
 
-    enviar_paquete(crear_paquete(buffer, OP_FETCH_INSTRUCCION), fd_placa);
+    enviar_paquete(crear_paquete(buffer, OP_FETCH_INSTRUCCION), placa);
 
-    t_paquete* respuesta = recibir_paquete(fd_placa);
+    t_paquete* respuesta = recibir_paquete(placa);
     if (respuesta == NULL) {
         log_error(logger_core, "## JID: %u - Error: no respondio el FETCH", contexto_actual.jid);
-        return NULL;
+        exit(EXIT_FAILURE);
     }
     
     char* instruccion = leer_string_buffer(respuesta -> buffer);
@@ -100,25 +75,101 @@ char* fetch (void) {
 // ENVIAR SYSCALLS
 // ----------------------------
 
+//EXIT
 void enviar_syscall(char* instruccion) {
     desalojar = 1; 
+    contexto_actual.registros.pc++;
+
     log_info(logger_core, "## JID: %u - Solicito syscalls: %s", contexto_actual.jid, instruccion);
    
    // hay que serializar 
+
+   uint8_t motivo = (strncmp(instruccion, "EXIT", 4) == 0) ? FINALIZO : BLOQUEADO;
+
    // JID - motivo - registros - largo del string - string de la instruccion
+   t_buffer* buffer = crear_buffer(sizeof(uint32_t) + sizeof(uint8_t) + sizeof(t_registros_core)
+                                    + sizeof(uint32_t) + strlen(instruccion) + 1);
 
     agregar_uint32_a_buffer(buffer, contexto_actual.jid);
-    agregar_uint8_a_buffer(buffer,  (uint8_t)BLOQUEADO);
+    agregar_uint8_a_buffer(buffer, motivo);
     agregar_a_buffer(buffer, &contexto_actual.registros, sizeof(t_registros_core));
     agregar_string_a_buffer(buffer, instruccion); 
 
-    enviar_paquete(crear_paquete(buffer, OP_DEVOLVER_JOB), fd_planificador);
+    enviar_paquete(crear_paquete(buffer, OP_DEVOLVER_JOB), planificador);
 
+}
+
+// INIT_JOB
+void enviar_syscall_no_bloqueante(char* instruccion) {
+    log_info(logger_core, "## JID: %u - Solicito syscalls: %s", contexto_actual.jid, instruccion);
+
+    t_buffer* buffer = crear_buffer(sizeof(uint32_t) + sizeof(uint32_t) + strlen(instruccion) + 1);
+    agregar_uint32_a_buffer(buffer, contexto_actual.jid);
+    agregar_string_a_buffer(buffer, instruccion);
+    enviar_paquete(crear_paquete(buffer, OP_SYSCALL), planificador);
+
+    sem_wait(&sem_respuesta_syscall);
+    if (!core_activo) desalojar = 1;
 }
 
 // ----------------------------
 // EJECUTAR INSTRUCCION 
 // ----------------------------
 
-// hacer ...
+void ejecutar_instruccion(char* instruccion) {
+    //DECODE
+    char* linea = string_duplicate(instruccion);
+    string_trim(&linea);
+    char** partes = string_split(linea, " ");
+    char* params = strchr(linea, ' ');
+
+    log_info(logger_core, "## JID: %u - Ejecutando: %s - %s",
+             contexto_actual.jid, partes[0], params ? params + 1 : "");
+    
+    //EXECUTE
+    if (strcmp(partes[0], "NOOP") == 0) {
+        // solo consume el ciclo
+    } else if (strcmp(partes[0], "SET") == 0) {
+        *obtener_registro(partes[1]) = resolver_valor(partes[2]);
+    } else if (strcmp(partes[0], "SUM") == 0) {
+        *obtener_registro(partes[1]) += resolver_valor(partes[2]);
+    } else if (strcmp(partes[0], "SUB") == 0) {
+        *obtener_registro(partes[1]) -= resolver_valor(partes[2]);
+    } else if (strcmp(partes[0], "JNZ") == 0) {
+        if (resolver_valor(partes[1]) != 0) {
+            contexto_actual.registros.pc = resolver_valor(partes[2]);
+        }
+    } else if (strcmp(partes[0], "INIT_JOB") == 0){
+        enviar_syscall_no_bloqueante(linea); //no bloquea por lo q el ciclo sigue
+    } else if (strcmp(partes[0], "EXIT") == 0) {
+        enviar_syscall(linea);   // devuelve el job
+    }
+
+    string_array_destroy(partes);
+    free(linea);
+}
+
+// ----------------------------
+// CHECK INTERRUPT
+// ----------------------------
+
+int check_interrupt(void) {
+    pthread_mutex_lock(&mutex_interrupcion);
+    int interrumpido = hay_interrupcion && jid_interrupcion == contexto_actual.jid;
+    hay_interrupcion = 0;
+    pthread_mutex_unlock(&mutex_interrupcion);
+
+    if (!interrumpido) return 0;
+
+    desalojar = 1;
+    log_info(logger_core, "## Interrupción recibida");
+
+    //devuelvo job al planificador
+    t_buffer* buffer = crear_buffer(sizeof(uint32_t) + sizeof(uint8_t) + sizeof(t_registros_core));
+    agregar_uint32_a_buffer(buffer, contexto_actual.jid);
+    agregar_uint8_a_buffer(buffer, (uint8_t)INTERRUPCION);
+    agregar_a_buffer(buffer, &contexto_actual.registros, sizeof(t_registros_core));
+    enviar_paquete(crear_paquete(buffer, OP_DEVOLVER_JOB), planificador);
+    return 1;
+}
 

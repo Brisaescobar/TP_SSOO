@@ -38,6 +38,8 @@ typedef enum {
     OP_DESPACHAR_JOB     = 10,
     OP_DEVOLVER_JOB      = 11,
     OP_INTERRUPCION      = 12,
+    OP_FETCH_INSTRUCCION = 20,
+    OP_SYSCALL           = 30,
 
 } t_cod_operacion;
 
@@ -81,7 +83,10 @@ typedef struct {
 // Registros del core (necesario para contexto_job)
 // -------------------------------------------------------
 typedef struct {
-    uint32_t registros[8];
+    uint32_t pc;
+    uint32_t p0, p1, p2, p3, p4, p5;
+    uint32_t ax, bx, cx, dx;
+    uint32_t e1, e2, e3;
 } t_registros_core;
 
 typedef struct {
