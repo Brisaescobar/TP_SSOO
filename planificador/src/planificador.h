@@ -17,14 +17,16 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/time.h>
-
+#include <stdbool.h>
 
 typedef struct {
-    uint32_t id;
-    int fd_dispatch;
-    int fd_interrupt;
-    void* job_actual;
-} t_core_conectado;
+    uint32_t        id;
+    int             fd;
+    bool            libre;
+    t_job*          job_actual;
+    pthread_mutex_t mutex_envio;
+} t_core;
+
 //ALGORITMOS Y PLANIFICADOR
 typedef enum {
     ALG_FIFO,
@@ -43,6 +45,7 @@ typedef struct {
 extern t_algoritmo algoritmo_planificacion;
 extern int quantum_rr;
 extern int grado_multiprogramacion;
+
 typedef struct {
     int         puerto_escucha;
     char*       ip_placa;
@@ -60,7 +63,6 @@ typedef struct {
     char*       path_reportes;
 } t_config_planificador;
 
-extern t_config_planificador cfg;
 
 // COLAS POR ESTADO
 extern t_queue* cola_new;        // FIFO hacia READY
@@ -77,8 +79,6 @@ extern pthread_mutex_t mutex_ready;
 extern pthread_mutex_t mutex_exec;
 extern pthread_mutex_t mutex_blocked;
 
-extern sem_t sem_ready;
-
 extern int fd_placa;
 extern int fd_storage;
 
@@ -88,12 +88,10 @@ extern sem_t sem_ready;   // Jobs disponibles en READY (lo usa el corto plazo, p
 
 // Firmas
 extern t_log* logger;
-extern t_list* lista_cores;
 extern pthread_mutex_t mutex_lista_cores;
 extern sem_t sem_cores_disponibles;
-int iniciar_servidor(char* puerto, t_log* logger);
-int esperar_conexion(int socket_servidor, t_log* logger);
-int32_t handshake_servidor(int socket_cliente, t_log* logger);
+
+
 void* hilo_servidor(void* hilo);
 void inicializar_colas(void);
 void destruir_colas(void);
@@ -104,6 +102,7 @@ void finalizar_job(t_job* job, const char* motivo);
 void* planificador_largo_plazo(void* arg);
 void* planificador_corto_plazo(void* arg);
 void  liberar_core(t_core* core);
-
+void* atender_core(void* arg);
+void  registrar_core(int fd);
 
 #endif 
