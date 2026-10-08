@@ -31,6 +31,8 @@ typedef enum {
     OP_DESPACHAR_JOB     = 10,
     OP_DEVOLVER_JOB      = 11,
     OP_INTERRUPCION      = 12,
+    OP_CREAR_JOB         = 13,
+    OP_FETCH_INSTRUCCION = 14
 } t_cod_operacion;
 
 // -------------------------------------------------------
