@@ -29,7 +29,7 @@
 void saludar(char* quien);
 
 // -------------------------------------------------------
-// Op-codes 
+// Op-codes
 // -------------------------------------------------------
 typedef enum {
     OP_HANDSHAKE         = 1,
@@ -66,7 +66,7 @@ typedef enum {
 } t_motivo_desalojo;
 
 // -------------------------------------------------------
-// Buffer y paquete 
+// Buffer y paquete
 // -------------------------------------------------------
 typedef struct {
     uint32_t size;
@@ -83,10 +83,7 @@ typedef struct {
 // Registros del core (necesario para contexto_job)
 // -------------------------------------------------------
 typedef struct {
-    uint32_t pc;
-    uint32_t p0, p1, p2, p3, p4, p5;
-    uint32_t ax, bx, cx, dx;
-    uint32_t e1, e2, e3;
+    uint32_t registros[14];
 } t_registros_core;
 
 typedef struct {
@@ -99,14 +96,39 @@ typedef struct {
     int socket_cliente;
 } t_args_thread;
 
+// -------------------------------------------------------
+// Registros para el planificador (JOB)
+// -------------------------------------------------------
+typedef enum {
+    JOB_NEW,
+    JOB_READY,
+    JOB_EXEC,
+    JOB_BLOCKED,
+    JOB_EXIT
+}t_estado_job;
+
+typedef struct {
+    t_contexto_job contexto;
+    t_estado_job estado;
+    char* path_pseudocodigo;
+    // STATS
+    uint64_t ts_creacion;
+    uint64_t ts_ultimo_cambio;    // cuándo entró al estado actual (ms)
+    uint64_t t_acum_new;          // tiempo acumulado en NEW
+    uint64_t t_acum_ready;        // tiempo acumulado en READY
+    uint32_t cant_syscalls;
+    uint32_t cant_page_faults;
+    uint32_t cant_ready_a_exec;
+    uint32_t mem_dinamica_max;
+} t_job;
+
 
 // -------------------------------------------------------
-// Funciones de red 
+// Funciones de red
 // -------------------------------------------------------
 int     crear_conexion(char* ip, char* puerto);
 int     iniciar_servidor(char* puerto, t_log* logger);
 int     esperar_conexion(int socket_servidor, t_log* logger);
-
 int32_t handshake_servidor(int socket_cliente, t_log* logger);
 void    handshake_cliente(int socket_servidor, int32_t handshake, t_log* logger);
 
@@ -115,27 +137,25 @@ void    handshake_cliente(int socket_servidor, int32_t handshake, t_log* logger)
 // -------------------------------------------------------
 t_buffer* crear_buffer(uint32_t size);
 void      destruir_buffer(t_buffer* buffer);
-
 void      agregar_a_buffer(t_buffer* buffer, void* data, uint32_t size);
 void      agregar_uint32_a_buffer(t_buffer* buffer, uint32_t data);
 void      agregar_uint8_a_buffer(t_buffer* buffer, uint8_t data);
 void      agregar_string_a_buffer(t_buffer* buffer, char* string);
-
 void      leer_buffer(t_buffer* buffer, void* data, uint32_t size);
 uint32_t  leer_uint32_buffer(t_buffer* buffer);
 uint8_t   leer_uint8_buffer(t_buffer* buffer);
 char*     leer_string_buffer(t_buffer* buffer);
 
 // -------------------------------------------------------
-// Funciones de paquete 
+// Funciones de paquete
 // -------------------------------------------------------
 t_paquete* crear_paquete(t_buffer* buffer, t_cod_operacion codigo_operacion);
 void       enviar_paquete(t_paquete* paquete, int socket_recipiente);
 void       destruir_paquete(t_paquete* paquete);
-t_paquete* recibir_paquete(int socket_emisor);  // NULL = conexión cerrada
+t_paquete* recibir_paquete(int socket_emisor);
 
 // -------------------------------------------------------
-// Helpers de contexto 
+// Helpers de contexto
 // -------------------------------------------------------
 void            enviar_contexto_job(int fd, t_contexto_job* ctx, t_cod_operacion op);
 t_contexto_job* recibir_contexto_job(int fd);
