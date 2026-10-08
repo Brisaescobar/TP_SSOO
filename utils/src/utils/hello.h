@@ -83,7 +83,10 @@ typedef struct {
 // Registros del core (necesario para contexto_job)
 // -------------------------------------------------------
 typedef struct {
-    uint32_t registros[14];
+    uint32_t pc;
+    uint32_t p0, p1, p2, p3, p4, p5;
+    uint32_t ax, bx, cx, dx;
+    uint32_t e1, e2, e3;
 } t_registros_core;
 
 typedef struct {
