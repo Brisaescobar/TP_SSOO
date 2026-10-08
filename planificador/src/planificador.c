@@ -44,9 +44,6 @@ char* log_level_str;
 char* algoritmo_str;
 
 
-sem_init(&sem_new, 0, 0);
-sem_init(&sem_grado, 0, grado_multiprogramacion);
-
 //Inicializar listas y sincronización
 pthread_mutex_init(&mutex_lista_cores, NULL);    
 sem_init(&sem_cores_disponibles, 0, 0);
@@ -112,40 +109,35 @@ if (config != NULL &&
         abort();
     }
     
-    // Conexion al storage (Como cliente)
+    // Conexion a la placa
+    fd_placa = crear_conexion(ip_placa, puerto_placa);
+    handshake_cliente(fd_placa, PLANIFICADOR, logger);
+    log_info(logger, "Conectado a la Placa exitosamente");
+
+    // Conexion al storage
     fd_storage = crear_conexion(ip_storage, puerto_storage);
-    if (fd_storage != -1) {
-        handshake_cliente(fd_storage, 0, logger);
-        log_info(logger, "Conectado al Storage exitosamente");
-    } else {
-        log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
-        abort();
-    }
-    
-    inicializar_colas();
+    handshake_cliente(fd_storage, PLANIFICADOR, logger);
+    log_info(logger, "Conectado al Storage exitosamente");
+
+    signal(SIGPIPE, SIG_IGN);    // si un Core se cae, send no mata al Planificador
+
+    inicializar_colas();         // UNA sola vez
     sem_init(&sem_new, 0, 0);
     sem_init(&sem_ready, 0, 0);
     sem_init(&sem_grado, 0, grado_multiprogramacion);
+    sem_init(&sem_cores_disponibles, 0, 0);
 
-    pthread_t hilo_lp;
+    pthread_t hilo_lp, hilo_cp;
     pthread_create(&hilo_lp, NULL, planificador_largo_plazo, NULL);
     pthread_detach(hilo_lp);
-
-    pthread_t hilo_cp;
     pthread_create(&hilo_cp, NULL, planificador_corto_plazo, NULL);
     pthread_detach(hilo_cp);
 
-    inicializar_colas();
     crear_job(0, argv[2]);
 
-    // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
     int fd_servidor = iniciar_servidor(puerto_escucha, logger);
-    //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
-    // hilo servidor para aceptar cores concurrentemente
     pthread_t thread_servidor;
     pthread_create(&thread_servidor, NULL, hilo_servidor, &fd_servidor);
-    
-    // join para que el hilo principal espere al hilo servidor (que corre while(true))
     pthread_join(thread_servidor, NULL);
 
 
@@ -176,7 +168,6 @@ t_job* crear_job(uint32_t jid, const char* path_pseudocodigo) {
 
     pthread_mutex_lock(&mutex_new);
     queue_push(cola_new, job);
-    sem_post(&sem_new);
     pthread_mutex_unlock(&mutex_new);
 
     log_info(logger, "## (%u) Se crea el Job - Estado: NEW", jid);
@@ -373,19 +364,34 @@ void liberar_core(t_core* core) {
     sem_post(&sem_cores_disponibles);
 }
 
+static void enviar_a_core(t_core* core, t_paquete* p) {
+    pthread_mutex_lock(&core->mutex_envio);
+    enviar_paquete(p, core->fd);          // enviar_paquete destruye el paquete
+    pthread_mutex_unlock(&core->mutex_envio);
+}
+
+static void enviar_job_a_core(t_core* core, t_job* job) {
+    t_buffer* b = crear_buffer(sizeof(uint32_t) + sizeof(t_registros_core));
+    agregar_uint32_a_buffer(b, job->contexto.jid);
+    agregar_a_buffer(b, &job->contexto.registros, sizeof(t_registros_core));
+    enviar_a_core(core, crear_paquete(b, OP_DESPACHAR_JOB));
+}
+
 void* planificador_corto_plazo(void* arg) {
     while (1) {
-        sem_wait(&sem_ready);                // hay un Job en READY
-        sem_wait(&sem_cores_disponibles);    // hay un Core libre
+        sem_wait(&sem_ready);
+        sem_wait(&sem_cores_disponibles);
 
-        t_job*  job  = seleccionar_job_ready();
         t_core* core = reservar_core_libre();
+        if (core == NULL) {            // el Core se desconectó justo antes
+            sem_post(&sem_ready);
+            continue;
+        }
 
+        t_job* job = seleccionar_job_ready();
         core->job_actual = job;
-        cambiar_estado(job, JOB_EXEC);       // lo saca de READY y lo mete en EXEC
-
-        // Fuera de cualquier mutex:--> el send puede bloquear
-        // enviar_job_a_core(core->fd_dispatch, job);   // OP_DESPACHAR_JOB + jid + registros
+        cambiar_estado(job, JOB_EXEC);
+        enviar_job_a_core(core, job);  // fuera de todo mutex de colas
     }
     return NULL;
 }
