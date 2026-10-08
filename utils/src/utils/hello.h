@@ -73,7 +73,7 @@ typedef struct {
 // Registros del core (necesario para contexto_job)
 // -------------------------------------------------------
 typedef struct {
-    uint32_t registros[8];
+    uint32_t registros[14];
 } t_registros_core;
 
 typedef struct {
@@ -85,6 +85,33 @@ typedef struct {
     t_log* logger;
     int socket_cliente;
 } t_args_thread;
+
+// -------------------------------------------------------
+// Registros para el planificador (JOB)
+// -------------------------------------------------------
+typedef enum {
+    JOB_NEW,
+    JOB_READY,
+    JOB_EXEC,
+    JOB_BLOCKED,
+    JOB_EXIT
+}t_estado_job;
+
+typedef struct {
+    t_contexto_job contexto;
+    t_estado_job estado;
+    char* path_pseudocodigo;
+    // STATS
+    uint64_t ts_creacion;
+    uint64_t ts_ultimo_cambio;    // cuándo entró al estado actual (ms)
+    uint64_t t_acum_new;          // tiempo acumulado en NEW
+    uint64_t t_acum_ready;        // tiempo acumulado en READY
+    uint32_t cant_syscalls;
+    uint32_t cant_page_faults;
+    uint32_t cant_ready_a_exec;
+    uint32_t mem_dinamica_max;
+} t_job;
+
 
 // -------------------------------------------------------
 // Funciones de red

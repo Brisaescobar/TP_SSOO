@@ -1,10 +1,32 @@
 #include <utils/hello.h>
 #include "planificador.h"
 
+
+int fd_storage;
+int fd_placa;
+
+sem_t sem_new;                       
+sem_t sem_grado; 
+sem_t sem_ready;                    
+
 t_log* logger = NULL;
-t_list* lista_cores;
 pthread_mutex_t mutex_lista_cores;
 sem_t sem_cores_disponibles;
+
+t_queue* cola_new;
+t_list*  lista_ready;
+t_list*  lista_exec;
+t_list*  lista_blocked;
+t_list*  lista_cores;
+
+pthread_mutex_t mutex_new     = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_ready   = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_exec    = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutex_blocked = PTHREAD_MUTEX_INITIALIZER;
+
+t_algoritmo algoritmo_planificacion;
+int quantum_rr;
+int grado_multiprogramacion;
 
 int main(int argc, char* argv[]) {
 
@@ -19,9 +41,13 @@ char* puerto_placa;
 char* ip_storage;
 char* puerto_storage;
 char* log_level_str;
+char* algoritmo_str;
+
+
+sem_init(&sem_new, 0, 0);
+sem_init(&sem_grado, 0, grado_multiprogramacion);
 
 //Inicializar listas y sincronización
-lista_cores = list_create();
 pthread_mutex_init(&mutex_lista_cores, NULL);    
 sem_init(&sem_cores_disponibles, 0, 0);
 
@@ -29,39 +55,54 @@ t_config* config = config_create(argv[1]);
 
 
 if (config != NULL &&
-        config_has_property(config, "PUERTO_ESCUCHA") &&
-        config_has_property(config, "IP_PLACA") &&
-        config_has_property(config, "PUERTO_PLACA") &&
-        config_has_property(config, "IP_STORAGE") &&
-        config_has_property(config, "PUERTO_STORAGE") &&
-        config_has_property(config, "LOG_LEVEL")) 
-    {
-        puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
-        ip_placa       = config_get_string_value(config, "IP_PLACA");
-        puerto_placa   = config_get_string_value(config, "PUERTO_PLACA");
-        ip_storage     = config_get_string_value(config, "IP_STORAGE");
-        puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
-        log_level_str  = config_get_string_value(config, "LOG_LEVEL");
+    config_has_property(config, "PUERTO_ESCUCHA") &&
+    config_has_property(config, "IP_PLACA") &&
+    config_has_property(config, "PUERTO_PLACA") &&
+    config_has_property(config, "IP_STORAGE") &&
+    config_has_property(config, "PUERTO_STORAGE") &&
+    config_has_property(config, "LOG_LEVEL") &&
+    config_has_property(config, "ALGORITMO_PLANIFICACION") &&
+    config_has_property(config, "RR_QUANTUM") &&
+    config_has_property(config, "GRADO_MULTIPROGRAMACION"))
+{
+    puerto_escucha = config_get_string_value(config, "PUERTO_ESCUCHA");
+    ip_placa       = config_get_string_value(config, "IP_PLACA");
+    puerto_placa   = config_get_string_value(config, "PUERTO_PLACA");
+    ip_storage     = config_get_string_value(config, "IP_STORAGE");
+    puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
+    log_level_str  = config_get_string_value(config, "LOG_LEVEL");
+    algoritmo_str  = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
+    quantum_rr              = config_get_int_value(config, "RR_QUANTUM");
+    grado_multiprogramacion = config_get_int_value(config, "GRADO_MULTIPROGRAMACION");
 
-    
-        t_log_level nivel = log_level_from_string(log_level_str);
-        logger = log_create("planificador.log", "PLANIFICADOR", true, nivel);
-        
-        if (logger == NULL) {
-            printf("Error al iniciar logger");
-            config_destroy(config);
-            abort();
-        }
-
-        log_info(logger, "Planificador iniciado correctamente");
-    } else {
-        printf("Error: No se pudo cargar el archivo .config");
-        if (config != NULL) config_destroy(config);
-        abort();
+    // Crear el logger y verificarlo
+    t_log_level nivel = log_level_from_string(log_level_str);
+    logger = log_create("planificador.log", "PLANIFICADOR", true, nivel);
+    if (logger == NULL) {
+        printf("Error al iniciar logger");
+        config_destroy(config);
+        exit(EXIT_FAILURE);
     }
 
+    // Decidir el algoritmo
+    if      (strcmp(algoritmo_str, "FIFO") == 0) algoritmo_planificacion = ALG_FIFO;
+    else if (strcmp(algoritmo_str, "RR")   == 0) algoritmo_planificacion = ALG_RR;
+    else if (strcmp(algoritmo_str, "HRRN") == 0) algoritmo_planificacion = ALG_HRRN;
+    else {
+        log_error(logger, "Algoritmo de planificacion invalido: %s", algoritmo_str);
+        exit(EXIT_FAILURE);
+    }
+
+    log_info(logger, "Planificador iniciado correctamente");
+} else {
+    printf("Error: No se pudo cargar el archivo .config");
+    if (config != NULL) config_destroy(config);
+    exit(EXIT_FAILURE);
+}
+
+
     // Conexion a la placa (Como cliente)
-    int fd_placa = crear_conexion(ip_placa, puerto_placa);
+    fd_placa = crear_conexion(ip_placa, puerto_placa);
     if (fd_placa != -1) {
         // Asumiendo que el ID del Planificador sea 0 
         handshake_cliente(fd_placa, 0, logger); 
@@ -70,16 +111,33 @@ if (config != NULL &&
         log_error(logger, "Error al conectar con la Placa. Verifique que el módulo esté corriendo.");
         abort();
     }
-    /*
+    
     // Conexion al storage (Como cliente)
-    int fd_storage = crear_conexion(ip_storage, puerto_storage);
+    fd_storage = crear_conexion(ip_storage, puerto_storage);
     if (fd_storage != -1) {
         handshake_cliente(fd_storage, 0, logger);
         log_info(logger, "Conectado al Storage exitosamente");
     } else {
         log_error(logger, "Error al conectar con el Storage. Verifique que el módulo esté corriendo.");
+        abort();
     }
-    */
+    
+    inicializar_colas();
+    sem_init(&sem_new, 0, 0);
+    sem_init(&sem_ready, 0, 0);
+    sem_init(&sem_grado, 0, grado_multiprogramacion);
+
+    pthread_t hilo_lp;
+    pthread_create(&hilo_lp, NULL, planificador_largo_plazo, NULL);
+    pthread_detach(hilo_lp);
+
+    pthread_t hilo_cp;
+    pthread_create(&hilo_cp, NULL, planificador_corto_plazo, NULL);
+    pthread_detach(hilo_cp);
+
+    inicializar_colas();
+    crear_job(0, argv[2]);
+
     // iniciar el servidor del planificador para escuchar a los cores (Como servidor)
     int fd_servidor = iniciar_servidor(puerto_escucha, logger);
     //t_handshake handshake_recibido = (t_handshake) handshake_servidor(socket_cliente_local, logger);
@@ -94,4 +152,240 @@ if (config != NULL &&
     log_destroy(logger);
     config_destroy(config);
     return 0;
+}
+
+static uint64_t ahora_ms(void) {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint64_t)tv.tv_sec * 1000ULL + tv.tv_usec / 1000ULL;
+}
+
+//---------------------CREACION DE JOB----------------------//
+
+t_job* crear_job(uint32_t jid, const char* path_pseudocodigo) {
+    t_job* job = calloc(1, sizeof(t_job));   // calloc deja todo en 0 jeje -> registros, contadores y acumuladores
+    if (job == NULL) return NULL;
+
+    uint64_t ahora = ahora_ms();
+
+    job->contexto.jid = jid;                 // los registros ya quedan en 0 por el calloc
+    job->path_pseudocodigo = strdup(path_pseudocodigo);
+    job->estado = JOB_NEW;
+    job->ts_creacion = ahora;
+    job->ts_ultimo_cambio = ahora;           // desde aca empieza a contar el tiempo en job_NEW
+
+    pthread_mutex_lock(&mutex_new);
+    queue_push(cola_new, job);
+    sem_post(&sem_new);
+    pthread_mutex_unlock(&mutex_new);
+
+    log_info(logger, "## (%u) Se crea el Job - Estado: NEW", jid);
+    sem_post(&sem_new);
+    return job;
+}
+
+void finalizar_job(t_job* job, const char* motivo) {
+    uint32_t jid = job->contexto.jid;
+
+    cambiar_estado(job, JOB_EXIT);   // acumula tiempos del estado que deja y lo saca de su cola
+
+    uint64_t ahora = ahora_ms();
+    uint64_t t_total = (ahora >= job->ts_creacion) ? ahora - job->ts_creacion : 0;
+
+    log_info(logger,
+        "## (%u) finalizó su ejecución con motivo de %s. Estadísticas: "
+        "Tiempo total: %lu ms - Espera en READY: %lu ms - Ingreso (NEW): %lu ms - "
+        "Memoria dinámica máx: %u - Syscalls: %u - Page Faults: %u - READY->EXEC: %u",
+        jid, motivo, t_total, job->t_acum_ready, job->t_acum_new,
+        job->mem_dinamica_max, job->cant_syscalls,
+        job->cant_page_faults, job->cant_ready_a_exec);
+
+    // TODO: avisar a la Placa (op. finalizar Job con el JID), con el mutex del socket
+    // enviar_finalizar_job_a_placa(jid);
+
+    sem_post(&sem_grado);            // libera el cupo de multiprogramación
+
+    free(job->path_pseudocodigo);
+    free(job);
+}
+
+//--------------------COLAS PARA ESTADOS--------------------//
+void inicializar_colas(void) {
+    cola_new      = queue_create();
+    lista_ready   = list_create();
+    lista_exec    = list_create();
+    lista_blocked = list_create();
+    lista_cores   = list_create();
+}
+
+void destruir_colas(void) {
+    queue_destroy(cola_new);
+    list_destroy(lista_ready);
+    list_destroy(lista_exec);
+    list_destroy(lista_blocked);
+    list_destroy(lista_cores);
+}
+
+
+const char* estado_a_string(t_estado_job e) {
+    switch (e) {
+        case JOB_NEW:     return "NEW";
+        case JOB_READY:   return "READY";
+        case JOB_EXEC:    return "EXEC";
+        case JOB_BLOCKED: return "BLOCKED";
+        case JOB_EXIT:    return "EXIT";
+    }
+    return "?";
+}
+
+// Saca al Job de la estructura del estado en que está. EXIT no tiene cola.
+static void sacar_de_cola(t_job* job) {
+    switch (job->estado) {
+        case JOB_NEW:
+            pthread_mutex_lock(&mutex_new);
+            list_remove_element(cola_new->elements, job);
+            pthread_mutex_unlock(&mutex_new);
+            break;
+        case JOB_READY:
+            pthread_mutex_lock(&mutex_ready);
+            list_remove_element(lista_ready, job);
+            pthread_mutex_unlock(&mutex_ready);
+            break;
+        case JOB_EXEC:
+            pthread_mutex_lock(&mutex_exec);
+            list_remove_element(lista_exec, job);
+            pthread_mutex_unlock(&mutex_exec);
+            break;
+        case JOB_BLOCKED:
+            pthread_mutex_lock(&mutex_blocked);
+            list_remove_element(lista_blocked, job);
+            pthread_mutex_unlock(&mutex_blocked);
+            break;
+        case JOB_EXIT:
+            break;
+    }
+}
+
+static void agregar_a_cola(t_job* job, t_estado_job nuevo) {
+    switch (nuevo) {
+        case JOB_NEW:
+            pthread_mutex_lock(&mutex_new);
+            queue_push(cola_new, job);
+            pthread_mutex_unlock(&mutex_new);
+            break;
+        case JOB_READY:
+            pthread_mutex_lock(&mutex_ready);
+            list_add(lista_ready, job);
+            pthread_mutex_unlock(&mutex_ready);
+            break;
+        case JOB_EXEC:
+            pthread_mutex_lock(&mutex_exec);
+            list_add(lista_exec, job);
+            pthread_mutex_unlock(&mutex_exec);
+            break;
+        case JOB_BLOCKED:
+            pthread_mutex_lock(&mutex_blocked);
+            list_add(lista_blocked, job);
+            pthread_mutex_unlock(&mutex_blocked);
+            break;
+        case JOB_EXIT:
+            break; // no hay cola: lo cierra finalizar_job()
+    }
+}
+
+void cambiar_estado(t_job* job, t_estado_job nuevo) {
+    t_estado_job anterior = job->estado;
+    uint64_t ahora = ahora_ms();
+    uint64_t delta = (ahora >= job->ts_ultimo_cambio) ? ahora - job->ts_ultimo_cambio : 0;
+
+
+    // Acumular el tiempo que estuvo en el estado que deja
+    if (anterior == JOB_NEW)   job->t_acum_new   += delta;
+    if (anterior == JOB_READY) job->t_acum_ready += delta;
+    if (anterior == JOB_READY && nuevo == JOB_EXEC) job->cant_ready_a_exec++;
+
+    sacar_de_cola(job);          // mutex nunca anidados
+    job->estado = nuevo;
+    job->ts_ultimo_cambio = ahora;
+    agregar_a_cola(job, nuevo);
+
+    log_info(logger, "## (%u) Pasa del estado %s al estado %s",
+             job->contexto.jid, estado_a_string(anterior), estado_a_string(nuevo));
+}
+//---------------------------HILOS---------------------------
+void* planificador_largo_plazo(void* arg) {
+    while (1) {
+        sem_wait(&sem_new);      // espera que haya un Job en NEW
+        sem_wait(&sem_grado);    // espera un cupo de multiprogramación
+
+        pthread_mutex_lock(&mutex_new);
+        t_job* job = queue_peek(cola_new);   // FIFO: el primero
+        pthread_mutex_unlock(&mutex_new);
+
+        cambiar_estado(job, JOB_READY);      // lo saca de NEW (sacar_de_cola) y lo mete en READY
+        sem_post(&sem_ready);                // avisa al corto plazo (lo definimos en el paso 6)
+    }
+    return NULL;
+}
+
+static t_job* seleccionar_job_ready(void) {
+    t_job* elegido = NULL;
+
+    pthread_mutex_lock(&mutex_ready);
+    switch (algoritmo_planificacion) {
+        case ALG_FIFO:
+        case ALG_RR:
+            elegido = list_get(lista_ready, 0);
+            break;
+        case ALG_HRRN:
+            // TODO:-> recorrer la lista, calcular prioridad y elegir la mayor
+            elegido = list_get(lista_ready, 0);
+            break;
+    }
+    pthread_mutex_unlock(&mutex_ready);
+
+    return elegido;
+}
+
+// Busca un Core libre y lo marca ocupado. Devuelve NULL si no hay...
+static t_core* reservar_core_libre(void) {
+    t_core* core = NULL;
+
+    pthread_mutex_lock(&mutex_lista_cores);
+    for (int i = 0; i < list_size(lista_cores); i++) {
+        t_core* c = list_get(lista_cores, i);
+        if (c->libre) {
+            c->libre = false;
+            core = c;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_lista_cores);
+
+    return core;
+}
+
+void liberar_core(t_core* core) {
+    pthread_mutex_lock(&mutex_lista_cores);
+    core->libre = true;
+    core->job_actual = NULL;
+    pthread_mutex_unlock(&mutex_lista_cores);
+    sem_post(&sem_cores_disponibles);
+}
+
+void* planificador_corto_plazo(void* arg) {
+    while (1) {
+        sem_wait(&sem_ready);                // hay un Job en READY
+        sem_wait(&sem_cores_disponibles);    // hay un Core libre
+
+        t_job*  job  = seleccionar_job_ready();
+        t_core* core = reservar_core_libre();
+
+        core->job_actual = job;
+        cambiar_estado(job, JOB_EXEC);       // lo saca de READY y lo mete en EXEC
+
+        // Fuera de cualquier mutex:--> el send puede bloquear
+        // enviar_job_a_core(core->fd_dispatch, job);   // OP_DESPACHAR_JOB + jid + registros
+    }
+    return NULL;
 }
