@@ -61,9 +61,11 @@ char* fetch (void) {
     enviar_paquete(crear_paquete(buffer, OP_FETCH_INSTRUCCION), placa);
 
     t_paquete* respuesta = recibir_paquete(placa);
-    if (respuesta == NULL) {
-        log_error(logger_core, "## JID: %u - Error: no respondio el FETCH", contexto_actual.jid);
-        exit(EXIT_FAILURE);
+    if (respuesta->codigo_operacion != OP_OK) {
+        log_error(logger_core, "## JID: %u - Fetch fallido (PC %u)", contexto_actual.jid,
+                  contexto_actual.registros.pc);
+        destruir_paquete(respuesta);
+        return NULL;
     }
     
     char* instruccion = leer_string_buffer(respuesta -> buffer);

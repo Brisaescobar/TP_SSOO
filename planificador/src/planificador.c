@@ -19,6 +19,11 @@ t_list*  lista_exec;
 t_list*  lista_blocked;
 t_list*  lista_cores;
 
+pthread_mutex_t mutex_placa = PTHREAD_MUTEX_INITIALIZER;  // fd_placa se comparte entre hilos
+static _Atomic uint32_t proximo_jid = 1;
+
+
+
 pthread_mutex_t mutex_new     = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_ready   = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutex_exec    = PTHREAD_MUTEX_INITIALIZER;
@@ -27,6 +32,9 @@ pthread_mutex_t mutex_blocked = PTHREAD_MUTEX_INITIALIZER;
 t_algoritmo algoritmo_planificacion;
 int quantum_rr;
 int grado_multiprogramacion;
+
+static bool  crear_job_en_placa(t_job* job);
+static void* hilo_quantum(void* arg);
 
 int main(int argc, char* argv[]) {
 
@@ -97,17 +105,6 @@ if (config != NULL &&
     exit(EXIT_FAILURE);
 }
 
-
-    // Conexion a la placa (Como cliente)
-    fd_placa = crear_conexion(ip_placa, puerto_placa);
-    if (fd_placa != -1) {
-        // Asumiendo que el ID del Planificador sea 0 
-        handshake_cliente(fd_placa, 0, logger); 
-        log_info(logger, "Conectado a la Placa exitosamente");
-    } else {
-        log_error(logger, "Error al conectar con la Placa. Verifique que el módulo esté corriendo.");
-        abort();
-    }
     
     // Conexion a la placa
     fd_placa = crear_conexion(ip_placa, puerto_placa);
@@ -306,15 +303,19 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
 //---------------------------HILOS---------------------------
 void* planificador_largo_plazo(void* arg) {
     while (1) {
-        sem_wait(&sem_new);      // espera que haya un Job en NEW
-        sem_wait(&sem_grado);    // espera un cupo de multiprogramación
+        sem_wait(&sem_new);
+        sem_wait(&sem_grado);
 
         pthread_mutex_lock(&mutex_new);
-        t_job* job = queue_peek(cola_new);   // FIFO: el primero
+        t_job* job = queue_peek(cola_new);
         pthread_mutex_unlock(&mutex_new);
 
-        cambiar_estado(job, JOB_READY);      // lo saca de NEW (sacar_de_cola) y lo mete en READY
-        sem_post(&sem_ready);                // avisa al corto plazo (lo definimos en el paso 6)
+        if (!crear_job_en_placa(job)) {            // la Placa no pudo cargar el archivo
+            finalizar_job(job, "ERROR_CREACION_PLACA");   // saca de NEW y devuelve el cupo
+            continue;
+        }
+        cambiar_estado(job, JOB_READY);
+        sem_post(&sem_ready);
     }
     return NULL;
 }
@@ -383,15 +384,156 @@ void* planificador_corto_plazo(void* arg) {
         sem_wait(&sem_cores_disponibles);
 
         t_core* core = reservar_core_libre();
-        if (core == NULL) {            // el Core se desconectó justo antes
-            sem_post(&sem_ready);
-            continue;
-        }
+        if (core == NULL) { sem_post(&sem_ready); continue; }
 
         t_job* job = seleccionar_job_ready();
+
+        pthread_mutex_lock(&mutex_lista_cores);
         core->job_actual = job;
+        uint64_t seq = ++core->despachos;
+        pthread_mutex_unlock(&mutex_lista_cores);
+
         cambiar_estado(job, JOB_EXEC);
-        enviar_job_a_core(core, job);  // fuera de todo mutex de colas
+        enviar_job_a_core(core, job);
+
+        if (algoritmo_planificacion == ALG_RR) {
+            t_args_quantum* a = malloc(sizeof(t_args_quantum));
+            a->core = core; a->jid = job->contexto.jid; a->seq = seq;
+            pthread_t h;
+            pthread_create(&h, NULL, hilo_quantum, a);
+            pthread_detach(h);
+        }
     }
     return NULL;
+}
+
+static bool crear_job_en_placa(t_job* job) {
+    t_buffer* b = crear_buffer(sizeof(uint32_t) + sizeof(uint32_t) + strlen(job->path_pseudocodigo) + 1);
+    agregar_uint32_a_buffer(b, job->contexto.jid);
+    agregar_string_a_buffer(b, job->path_pseudocodigo);
+
+    pthread_mutex_lock(&mutex_placa);
+    enviar_paquete(crear_paquete(b, OP_CREAR_JOB), fd_placa);
+    t_paquete* r = recibir_paquete(fd_placa);
+    pthread_mutex_unlock(&mutex_placa);
+
+    bool ok = (r != NULL && r->codigo_operacion == OP_OK);
+    if (r) destruir_paquete(r);
+    return ok;
+}
+
+static void* hilo_quantum(void* arg) {
+    t_args_quantum* a = arg;
+    usleep(quantum_rr * 1000);
+
+    bool interrumpir = false;
+    pthread_mutex_lock(&mutex_lista_cores);
+    // liberar_core() pone job_actual en NULL ANTES de que se libere el Job
+    if (a->core->job_actual != NULL &&
+        a->core->job_actual->contexto.jid == a->jid &&
+        a->core->despachos == a->seq)
+        interrumpir = true;
+    pthread_mutex_unlock(&mutex_lista_cores);
+
+    if (interrumpir) {
+        t_buffer* b = crear_buffer(sizeof(uint32_t));
+        agregar_uint32_a_buffer(b, a->jid);
+        enviar_a_core(a->core, crear_paquete(b, OP_INTERRUPCION));
+    }
+    free(a);
+    return NULL;
+}
+
+static void manejar_desconexion_core(t_core* core) {
+    pthread_mutex_lock(&mutex_lista_cores);
+    list_remove_element(lista_cores, core);
+    t_job* job = core->job_actual;
+    core->job_actual = NULL;
+    pthread_mutex_unlock(&mutex_lista_cores);
+
+    if (job != NULL) {                       // el Job vuelve a READY (enunciado)
+        cambiar_estado(job, JOB_READY);
+        sem_post(&sem_ready);
+    }
+    close(core->fd);
+    // no se hace free(core): el timer de RR todavía podría tener el puntero
+}
+
+void registrar_core(int fd) {
+    t_paquete* p = recibir_paquete(fd);
+    if (p == NULL) { close(fd); return; }
+    uint32_t id = leer_uint32_buffer(p->buffer);
+    destruir_paquete(p);
+
+    enviar_paquete(crear_paquete(crear_buffer(0), OP_OK), fd);   // destraba al Core
+
+    t_core* core = calloc(1, sizeof(t_core));
+    core->id = id;
+    core->fd = fd;
+    core->libre = true;
+    pthread_mutex_init(&core->mutex_envio, NULL);
+
+    pthread_mutex_lock(&mutex_lista_cores);
+    list_add(lista_cores, core);
+    pthread_mutex_unlock(&mutex_lista_cores);
+
+    log_info(logger, "## Módulo: CORE %u", id);
+    sem_post(&sem_cores_disponibles);
+
+    pthread_t h;
+    pthread_create(&h, NULL, atender_core, core);
+    pthread_detach(h);
+}
+
+void* atender_core(void* arg) {
+    t_core* core = arg;
+
+    while (1) {
+        t_paquete* p = recibir_paquete(core->fd);
+        if (p == NULL) { manejar_desconexion_core(core); return NULL; }
+
+        t_job* job = core->job_actual;
+
+        if (p->codigo_operacion == OP_DEVOLVER_JOB) {
+            uint32_t jid    = leer_uint32_buffer(p->buffer);
+            uint8_t  motivo = leer_uint8_buffer(p->buffer);
+            t_registros_core regs;
+            leer_buffer(p->buffer, &regs, sizeof(regs));
+            job->contexto.registros = regs;     // guardar contexto antes de liberar el Core
+
+            if (motivo == FINALIZO) {
+                char* instr = leer_string_buffer(p->buffer);   // "EXIT"
+                free(instr);
+                job->cant_syscalls++;
+                log_info(logger, "## (%u) - Solicitó syscall: EXIT", jid);
+                liberar_core(core);
+                finalizar_job(job, "SUCCESS");
+            } else if (motivo == INTERRUPCION || motivo == FIN_QUANTUM) {
+                log_info(logger, "## (%u) - Desalojado por fin de quantum", jid);
+                liberar_core(core);
+                cambiar_estado(job, JOB_READY);
+                sem_post(&sem_ready);
+            } else {
+                log_warning(logger, "(%u) motivo de devolución sin implementar: %u", jid, motivo);
+            }
+
+        } else if (p->codigo_operacion == OP_SYSCALL) {
+            uint32_t jid = leer_uint32_buffer(p->buffer);
+            char* linea  = leer_string_buffer(p->buffer);      // "INIT_JOB archivo"
+            char** partes = string_split(linea, " ");
+            job->cant_syscalls++;
+
+            if (strcmp(partes[0], "INIT_JOB") == 0 && partes[1] != NULL) {
+                log_info(logger, "## (%u) - Solicitó syscall: INIT_JOB", jid);
+                crear_job(atomic_fetch_add(&proximo_jid, 1), partes[1]);
+            } else {
+                log_warning(logger, "(%u) syscall sin implementar: %s", jid, linea);
+            }
+            string_array_destroy(partes);
+            free(linea);
+            enviar_a_core(core, crear_paquete(crear_buffer(0), OP_OK));   // el Core espera esto
+        }
+
+        destruir_paquete(p);
+    }
 }

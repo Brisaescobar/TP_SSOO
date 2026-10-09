@@ -18,6 +18,8 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include <stdbool.h>
+#include <stdatomic.h>
+
 
 //ALGORITMOS Y PLANIFICADOR
 typedef enum {
@@ -26,34 +28,25 @@ typedef enum {
     ALG_HRRN
 } t_algoritmo;
 
-typedef struct {
-    int     id;
-    int     fd;
-    bool    libre;
-    t_job*  job_actual;
-    pthread_mutex_t mutex_envio;
-} t_core;
 
 extern t_algoritmo algoritmo_planificacion;
 extern int quantum_rr;
 extern int grado_multiprogramacion;
 
 typedef struct {
-    int         puerto_escucha;
-    char*       ip_placa;
-    int         puerto_placa;
-    char*       ip_storage;
-    int         puerto_storage;
-    char*       log_level;
-    t_algoritmo algoritmo;
-    int         rr_quantum;
-    int         estimacion_inicial;
-    double      hrrn_alfa;
-    int         grado_multiprogramacion;
-    char*       path_datos;
-    int         retardo_loader;
-    char*       path_reportes;
-} t_config_planificador;
+    uint32_t        id;
+    int             fd;
+    bool            libre;
+    t_job*          job_actual;
+    uint64_t        despachos;      // identifica cada ejecución (para el timer de RR)
+    pthread_mutex_t mutex_envio;
+} t_core;
+
+typedef struct { 
+    t_core* core; 
+    uint32_t jid; 
+    uint64_t seq; 
+} t_args_quantum;
 
 
 // COLAS POR ESTADO
