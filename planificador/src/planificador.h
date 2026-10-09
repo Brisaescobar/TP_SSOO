@@ -19,14 +19,6 @@
 #include <sys/time.h>
 #include <stdbool.h>
 
-typedef struct {
-    uint32_t        id;
-    int             fd;
-    bool            libre;
-    t_job*          job_actual;
-    pthread_mutex_t mutex_envio;
-} t_core;
-
 //ALGORITMOS Y PLANIFICADOR
 typedef enum {
     ALG_FIFO,
@@ -36,10 +28,10 @@ typedef enum {
 
 typedef struct {
     int     id;
-    int     fd_dispatch;     // socket por donde se manda el Job y se recibe la devolucion
-    int     fd_interrupt;    // socket para interrumpir (RR), puede ser -1 por ahora...
+    int     fd;
     bool    libre;
     t_job*  job_actual;
+    pthread_mutex_t mutex_envio;
 } t_core;
 
 extern t_algoritmo algoritmo_planificacion;
