@@ -1,12 +1,12 @@
 #include <utils/hello.h>
 #include <readline/readline.h>
 
-/*
-typedef struct {
-    t_log* logger;
-    int socket_cliente;
-} t_args_thread;
-*/
+/*---------------------VARIABLES GLOBALES-------------*/
+t_dictionary*   jobs_instrucciones;                       /* JID (string) -> t_list* de lineas */
+pthread_mutex_t mutex_jobs = PTHREAD_MUTEX_INITIALIZER;   /* Planificador y Cores usan el diccionario a la vez */
+char*           path_instrucciones;
+int             retardo_memoria = 0;
+/*---------------------VARIABLES GLOBALES-------------*/
 
 /*---------------------FUNCIONES-DE-INICIO----------------------*/
 t_config* iniciar_config(char* ruta);

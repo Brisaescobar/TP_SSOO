@@ -51,8 +51,8 @@ int32_t handshake_servidor(int socket_cliente, t_log* logger) {
     recv(socket_cliente, &handshake_recibido, sizeof(int32_t), MSG_WAITALL);
     send(socket_cliente, &resultado_ok, sizeof(int32_t), 0);
 
-    log_info(logger, "Handshake exitoso!");
-    return handshake_recibido;
+    log_info(logger, "Handshake exitoso.");
+    return handshake_recibido;   // el servidor sabe quién se conectó
 }
 
 // -------------------------------------------------------
@@ -90,9 +90,9 @@ void handshake_cliente(int socket_servidor, int32_t handshake, t_log* logger) {
     recv(socket_servidor, &result,    sizeof(int32_t), MSG_WAITALL);
 
     if (result == 0)
-        log_info(logger, "Handshake aceptado!");
+        log_info(logger, "Handshake aceptado.");
     else
-        log_error(logger, "Handshake rechazado!");
+        log_error(logger, "Handshake rechazado.");
 }
 
 // -------------------------------------------------------
@@ -173,7 +173,9 @@ void destruir_paquete(t_paquete* paquete) {
 }
 
 void enviar_paquete(t_paquete* paquete, int socket_recipiente) {
-    uint32_t total = sizeof(t_cod_operacion) + sizeof(uint32_t) + paquete->buffer->size;
+    uint32_t total = sizeof(t_cod_operacion)
+                    + sizeof(uint32_t)
+                    + paquete->buffer->size;
     void* a_enviar = malloc(total);
     int offset = 0;
 
@@ -183,7 +185,7 @@ void enviar_paquete(t_paquete* paquete, int socket_recipiente) {
     offset += sizeof(uint32_t);
     memcpy(a_enviar + offset, paquete->buffer->stream, paquete->buffer->size);
 
-    send(socket_recipiente, a_enviar, total, 0);
+    send(socket_recipiente, a_enviar, total, MSG_NOSIGNAL);
 
     free(a_enviar);
     destruir_paquete(paquete);
@@ -193,7 +195,7 @@ t_paquete* recibir_paquete(int socket_emisor) {
     t_paquete* paquete   = malloc(sizeof(t_paquete));
     paquete->buffer      = malloc(sizeof(t_buffer));
     paquete->buffer->offset = 0;
-    size_t bytes;
+    ssize_t bytes;
 
     bytes = recv(socket_emisor, &paquete->codigo_operacion,
                  sizeof(t_cod_operacion), MSG_WAITALL);

@@ -21,6 +21,13 @@
 #include <sys/types.h>
 #include <stdint.h>
 
+/**
+* @brief Imprime un saludo por consola
+* @param quien Módulo desde donde se llama a la función
+* @return No devuelve nada
+*/
+void saludar(char* quien);
+
 // -------------------------------------------------------
 // Op-codes
 // -------------------------------------------------------
@@ -31,6 +38,10 @@ typedef enum {
     OP_DESPACHAR_JOB     = 10,
     OP_DEVOLVER_JOB      = 11,
     OP_INTERRUPCION      = 12,
+    OP_CREAR_JOB         = 13,
+    OP_FETCH_INSTRUCCION = 20,
+    OP_SYSCALL           = 30,
+
 } t_cod_operacion;
 
 // -------------------------------------------------------
@@ -73,7 +84,10 @@ typedef struct {
 // Registros del core (necesario para contexto_job)
 // -------------------------------------------------------
 typedef struct {
-    uint32_t registros[8];
+    uint32_t pc;
+    uint32_t p0, p1, p2, p3, p4, p5;
+    uint32_t ax, bx, cx, dx;
+    uint32_t e1, e2, e3;
 } t_registros_core;
 
 typedef struct {
@@ -85,6 +99,33 @@ typedef struct {
     t_log* logger;
     int socket_cliente;
 } t_args_thread;
+
+// -------------------------------------------------------
+// Registros para el planificador (JOB)
+// -------------------------------------------------------
+typedef enum {
+    JOB_NEW,
+    JOB_READY,
+    JOB_EXEC,
+    JOB_BLOCKED,
+    JOB_EXIT
+}t_estado_job;
+
+typedef struct {
+    t_contexto_job contexto;
+    t_estado_job estado;
+    char* path_pseudocodigo;
+    // STATS
+    uint64_t ts_creacion;
+    uint64_t ts_ultimo_cambio;    // cuándo entró al estado actual (ms)
+    uint64_t t_acum_new;          // tiempo acumulado en NEW
+    uint64_t t_acum_ready;        // tiempo acumulado en READY
+    uint32_t cant_syscalls;
+    uint32_t cant_page_faults;
+    uint32_t cant_ready_a_exec;
+    uint32_t mem_dinamica_max;
+} t_job;
+
 
 // -------------------------------------------------------
 // Funciones de red

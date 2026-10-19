@@ -1,9 +1,10 @@
-#include "utils.h"
+#include "placa.h"
 
 int main(int argc, char* argv[]) {
   
 	char* puerto;
 	//char* path;
+
 
 	/*------------------COMENTARIOS-----------------------*/
 	/*PATH_INSTRUCCIONES -> ruta de los jobs*/
@@ -21,11 +22,22 @@ int main(int argc, char* argv[]) {
 
 	puerto = config_get_string_value(config,"PUERTO_ESCUCHA");
 
-	leer_consola(logger);
+/*----------------------------LEO LAS INSTRUCCIONES---------------------------*/
+	path_instrucciones = config_get_string_value(config,"PATH_INSTRUCCIONES");
+	if (config_has_property(config, "RETARDO_MEMORIA")){
+		retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
+	}
+/*----------------------------LEO LAS INSTRUCCIONES---------------------------*/
+
+/*---------------CREO EL DICCIONARIO-------------------*/
+	jobs_instrucciones = dictionary_create();
+/*---------------CREO EL DICCIONARIO-------------------*/
+
+	//leer_consola(logger);
 
 	/*----------------------SERVIDOR-MULTIHILO---------------------*/
 	int socket_servidor = iniciar_servidor(puerto,logger); /*socket_servidor se queda escuchando todas las conexiones*/
-	leer_consola(logger);
+	//leer_consola(logger);
 	//int a= 1;
 	while (1)
 	{
@@ -46,7 +58,7 @@ int main(int argc, char* argv[]) {
 	
 	/*------------------FIN-DE-SERVIDOR-MULTIHILO------------------*/
 
-	leer_consola(logger);
+	//leer_consola(logger);
 
 	terminar_placa(config, logger);
 
@@ -87,6 +99,85 @@ void terminar_placa(t_config* config, t_log* logger){
 	config_destroy(config);
 	log_destroy(logger);
 }
+/*-----------------FUNCIONES CP2-------------------------*/
+static t_list* cargar_instrucciones(char* ruta){	/*FUNCION NO PROBADA*/
+	FILE* archivo = fopen(ruta, "r");
+	if (archivo == NULL) return NULL;
+
+	t_list* lineas = list_create();
+	char* linea = NULL;
+	size_t capacidad = 0;
+	ssize_t leidos;
+
+	while ((leidos = getline(&linea, &capacidad, archivo)) != -1) {
+		if (leidos > 0 && linea[leidos - 1] == '\n') linea[leidos - 1] = '\0';
+		list_add(lineas, string_duplicate(linea));
+	}
+
+	free(linea);
+	fclose(archivo);
+	return lineas;
+}
+
+
+/* Planificador -> Placa: jid + nombre de archivo. Responde OP_OK / OP_ERROR */
+static void atender_crear_job(t_paquete* paquete, int socket_cliente_local, t_log* logger){	/*FUNCION NO PROBADA*/
+	uint32_t jid = leer_uint32_buffer(paquete->buffer);
+	char* nombre = leer_string_buffer(paquete->buffer);
+
+	char* ruta = string_from_format("%s/%s", path_instrucciones, nombre);
+	t_list* lineas = cargar_instrucciones(ruta);
+
+	t_cod_operacion respuesta = OP_ERROR;
+	if (lineas != NULL) {
+		char* clave = string_itoa(jid);
+		pthread_mutex_lock(&mutex_jobs);
+		dictionary_put(jobs_instrucciones, clave, lineas);
+		pthread_mutex_unlock(&mutex_jobs);
+		free(clave);
+
+		log_info(logger, "## JID: %u - Job Creado", jid);
+		respuesta = OP_OK;
+	} else {
+		log_error(logger, "## JID: %u - No se pudo abrir el archivo: %s", jid, ruta);
+	}
+
+	free(ruta);
+	free(nombre);
+	enviar_paquete(crear_paquete(crear_buffer(0), respuesta), socket_cliente_local);
+}
+
+/* Core -> Placa: jid + pc. Responde OP_OK + string de la instruccion */
+static void atender_fetch(t_paquete* paquete, int socket_cliente_local, t_log* logger){
+	uint32_t jid = leer_uint32_buffer(paquete->buffer);
+	uint32_t pc  = leer_uint32_buffer(paquete->buffer);
+
+	usleep(retardo_memoria * 1000);
+
+	char* clave = string_itoa(jid);
+	char* instruccion = NULL;
+	pthread_mutex_lock(&mutex_jobs);
+	t_list* lineas = dictionary_get(jobs_instrucciones, clave);
+	if (lineas != NULL && pc < (uint32_t) list_size(lineas))
+		instruccion = string_duplicate(list_get(lineas, pc));
+	pthread_mutex_unlock(&mutex_jobs);
+	free(clave);
+
+	if (instruccion == NULL) {
+		log_error(logger, "## JID: %u - No existe la instruccion %u", jid, pc);
+		enviar_paquete(crear_paquete(crear_buffer(0), OP_ERROR), socket_cliente_local);
+		return;
+	}
+
+	log_info(logger, "## JID: %u - Obtener instrucción: %u - Instrucción: %s", jid, pc, instruccion);
+
+	t_buffer* buffer = crear_buffer(sizeof(uint32_t) + strlen(instruccion) + 1);
+	agregar_string_a_buffer(buffer, instruccion);
+	enviar_paquete(crear_paquete(buffer, OP_OK), socket_cliente_local);
+	free(instruccion);
+}
+
+/*-----------------FUNCIONES CP2-------------------------*/
 
 void* atender_cliente(void* arg){
 
@@ -156,10 +247,28 @@ void* atender_cliente(void* arg){
 
 		log_warning(logger, "El handshake recibido no encaja con ninguna operacion conocida!");
 		log_info(logger,"Asumo que ya lo atendi"); //despues borro esto!
-
-		break;
+		return NULL;
+		//break;
 	}
-	
+
+	while (1) {
+		t_paquete* paquete = recibir_paquete(socket_cliente_local);
+		if (paquete == NULL) break;
+
+		switch (paquete->codigo_operacion) {
+		case OP_CREAR_JOB:
+			atender_crear_job(paquete, socket_cliente_local, logger);
+			break;
+		case OP_FETCH_INSTRUCCION:
+			atender_fetch(paquete, socket_cliente_local, logger);
+			break;
+		default:
+			log_warning(logger, "Operacion desconocida: %d", paquete->codigo_operacion);
+			break;
+		}
+
+		destruir_paquete(paquete);
+	}
 
 	/*-----------------FIN-DE-ATIENDO-AL-CLIENTE---------------*/
 
