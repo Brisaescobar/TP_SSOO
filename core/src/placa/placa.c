@@ -21,7 +21,7 @@ uint32_t placa_pedir_tam_pagina(void) {
 int placa_obtener_marco(uint32_t jid, uint32_t nro_pagina, uint32_t* marco) {
     t_buffer* buffer = crear_buffer(sizeof(uint32_t) * 2);
     agregar_uint32_a_buffer(buffer, jid);
-    agregar_a_buffer(buffer, nro_pagina);
+    agregar_uint32_a_buffer(buffer, nro_pagina);
     enviar_paquete(crear_paquete(buffer, OP_OBTENER_MARCO), placa);
 
     t_paquete* respuesta = esperar_respuesta_placa("OBTENER_MARCO");
@@ -45,12 +45,23 @@ void placa_leer(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, void* desti
     enviar_paquete(crear_paquete(buffer, OP_LEER_MEMORIA), placa);
 
     destruir_paquete(esperar_respuesta_placa("ESCRIBIR_MEMORIA"));
+}
 
-    void placa_deslockear_paginas(uint32_t jid){
-        t_buffer* buffer = crear_buffer(sizeof(uint32_t));
-        agregar_uint32_a_buffer(buffer, jid);
-        enviar_paquete(crear_paquete(buffer, OP_DESLOCKEAR_PAGINAS), placa);
+void placa_escribir(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, const void* datos) {
+    t_buffer* buffer = crear_buffer(sizeof(uint32_t) * 3 + tamanio);
+    agregar_uint32_a_buffer(buffer, jid);
+    agregar_uint32_a_buffer(buffer, dir_fisica);
+    agregar_uint32_a_buffer(buffer, tamanio);
+    agregar_a_buffer(buffer, (void*)datos, tamanio);
+    enviar_paquete(crear_paquete(buffer, OP_ESCRIBIR_MEMORIA), placa);
 
-        destruir_paquete(esperar_respuesta_placa("DESLOCKEAR_PAGINAS"));
-    }
+    destruir_paquete(esperar_respuesta_placa("ESCRIBIR_MEMORIA")); // ACK
+}
+
+void placa_deslockear_paginas(uint32_t jid) {
+    t_buffer* buffer = crear_buffer(sizeof(uint32_t));
+    agregar_uint32_a_buffer(buffer, jid);
+    enviar_paquete(crear_paquete(buffer, OP_DESLOCKEAR_PAGINAS), placa);
+
+    destruir_paquete(esperar_respuesta_placa("DESLOCKEAR_PAGINAS"));
 }

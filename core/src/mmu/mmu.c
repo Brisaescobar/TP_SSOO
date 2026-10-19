@@ -11,7 +11,7 @@ void mmu_inicializar (void) {
         exit(EXIT_FAILURE);
     }
 
-    log_debug(logger_core, "## Tamaño de pagina %u, tam_pagina");
+    log_debug(logger_core, "## Tamaño de pagina: %u", tam_pagina);
 }
 
 int mmu_traducir(uint32_t dir_logica, uint32_t tamanio, t_list* fragmentos, uint32_t* pagina_fault) {
@@ -45,26 +45,27 @@ int mmu_traducir(uint32_t dir_logica, uint32_t tamanio, t_list* fragmentos, uint
     return MMU_OK;
 }
 
+
 void mmu_leer(t_list* fragmentos, void* destino) {
     uint32_t escritos = 0;
     for (int i = 0; i < list_size(fragmentos); i++) {
-        t_fragmento fragmento = list_get(fragmentos, i);
-        log_info(logger_core, "## JID: %u Accion - Lectura - Direccion fisica: %u - Tamaño: %u", 
-        contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
+        t_fragmento* fragmento = list_get(fragmentos, i);
+        log_info(logger_core, "## JID: %u - Accion: Lectura - Direccion fisica: %u - Tamaño: %u", 
+                contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
 
-        placa_leer(contexto_actual.jid, fragmento->dir_fisica, fragmento->tamnio, (char*)destino + escritos);
+        placa_leer(contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio, (char*)destino + escritos);
         escritos += fragmento->tamanio;
     }
 }
 
+
 void mmu_escribir(t_list* fragmentos, const void* datos) {
     uint32_t enviados = 0;
-    for(int i = 0; i < list_size(fragmentos); i++) {
-        t_fragmento fragmento = list_get(fragmentos, i);
-                log_info(logger_core, "## JID: %u Accion - Escritura - Direccion fisica: %u - Tamaño: %u", 
-        contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
-
-        placa_leer(contexto_actual.jid, fragmento->dir_fisica, fragmento->tamnio, (char*)destino + escritos);
+    for (int i = 0; i < list_size(fragmentos); i++) {
+        t_fragmento* fragmento = list_get(fragmentos, i);
+        log_info(logger_core, "## JID: %u - Acción: Escritura - Dirección Física: %u - Tamaño: %u",
+                 contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
+        placa_escribir(contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio, (const char*)datos + enviados);
         enviados += fragmento->tamanio;
     }
 }
