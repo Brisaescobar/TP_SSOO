@@ -32,15 +32,20 @@ void saludar(char* quien);
 // Op-codes
 // -------------------------------------------------------
 typedef enum {
-    OP_HANDSHAKE         = 1,
-    OP_OK                = 2,
-    OP_ERROR             = 3,
-    OP_DESPACHAR_JOB     = 10,
-    OP_DEVOLVER_JOB      = 11,
-    OP_INTERRUPCION      = 12,
-    OP_CREAR_JOB         = 13,
-    OP_FETCH_INSTRUCCION = 20,
-    OP_SYSCALL           = 30,
+    OP_HANDSHAKE           = 1,
+    OP_OK                  = 2,
+    OP_ERROR               = 3,
+    OP_DESPACHAR_JOB       = 10,
+    OP_DEVOLVER_JOB        = 11,
+    OP_INTERRUPCION        = 12,
+    OP_FETCH_INSTRUCCION   = 20,
+    OP_TAM_PAGINA          = 21,
+    OP_OBTENER_MARCO       = 22,
+    OP_PAGE_FAULT          = 23,
+    OP_LEER_MEMORIA        = 24,
+    OP_ESCRIBIR_MEMORIA    = 25,
+    OP_DESLOCKEAR_PAGINAS  = 26,
+    OP_SYSCALL             = 30,
 
 } t_cod_operacion;
 
@@ -64,6 +69,7 @@ typedef enum {
     INTERRUPCION    = 3,
     DESCONEXION     = 4,
     PAGE_FAULT      = 5,
+    ERROR_SYSCALL   = 6,
 } t_motivo_desalojo;
 
 // -------------------------------------------------------
