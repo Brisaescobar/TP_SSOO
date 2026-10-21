@@ -6,7 +6,8 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <commons/config.h>
-
+#include "filesystem.h"
+#include <sys/stat.h>
 void* atender_cliente(void* arg) {
     int fd_conexion = *(int*) arg;
     free(arg);
@@ -44,6 +45,28 @@ int main(int argc, char* argv[]) {
     }
     printf("Iniciando Storage...\n");
     t_config* config = config_create(argv[1]);
+    if (config == NULL) {
+    printf("No se pudo abrir el config: %s\n", argv[1]);
+    return 1;
+}
+t_layout layout = calcular_layout(
+    config_get_int_value(config, "TAM_BLOQUE"),
+    config_get_int_value(config, "CANT_BLOQUES"),
+    config_get_int_value(config, "BLOQUES_DIRECTORIO"));
+printf("FAT: %u bloques - Directorio desde bloque %u - Datos desde bloque %u\n",
+       layout.bloques_fat, layout.inicio_directorio, layout.inicio_datos);
+       char* path_storage = config_get_string_value(config, "PATH_STORAGE");
+mkdir(path_storage, 0755);
+char ruta_volumen[256];
+snprintf(ruta_volumen, sizeof(ruta_volumen), "%svolumen.fat", path_storage);
+
+if (access(ruta_volumen, F_OK) != 0) {
+    printf("No existe el volumen, formateando...\n");
+    if (formatear_volumen(ruta_volumen, layout) != 0) {
+        printf("Error al formatear el volumen\n");
+        return 1;
+    }
+}
 int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     int socket_escucha = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in direccion;
