@@ -3,6 +3,7 @@
 
 #include <core.h>
 #include <registros/registros.h>
+#include <mmu/mmu.h>
 
 // ----------------------------
 //  CICLO DE INSTRUCCION
@@ -14,10 +15,16 @@ void ejecutar_instruccion(char* instruccion);
 int check_interrupt(void);
 
 // ----------------------------
+// DEVOLUCION DEL JOB AL PLANIFICADOR
+// ----------------------------
+
+void devolver_job_page_fault(uint32_t nro_pagina);
+
+// ----------------------------
 // SYSCALLS
 // ----------------------------
 
-void enviar_syscall(char* instruccion); //EXIT bloqueante devuelve el job
-void enviar_syscall_no_bloqueante(char* instruccion); //INIT_JOB espera la respuesta y sigue 
+void enviar_syscall(char* instruccion, uint32_t tamanio, t_list* fragmentos); //EXIT bloqueante devuelve el job
+int  enviar_syscall_no_bloqueante(char* instruccion); //INIT_JOB espera la respuesta y sigue 
 
 #endif
