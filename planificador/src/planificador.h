@@ -32,6 +32,22 @@ typedef enum {
 extern t_algoritmo algoritmo_planificacion;
 extern int quantum_rr;
 extern int grado_multiprogramacion;
+extern double estimacion_inicial;
+extern double hrrn_alfa;
+extern char*  path_datos;
+extern int    retardo_loader;
+extern char*  path_reportes;
+
+// pedazo de memoria fisica ya traducido por el core: [DireccionFisica; Tamaño]
+typedef struct {
+    uint32_t dir_fisica;
+    uint32_t tamanio;
+} t_frag;
+
+typedef struct {
+    uint32_t dir_logica;
+    uint32_t tamanio;
+} t_asignacion;
 
 typedef struct {
     uint32_t        id;
@@ -66,6 +82,9 @@ extern pthread_mutex_t mutex_blocked;
 
 extern int fd_placa;
 extern int fd_storage;
+extern pthread_mutex_t mutex_placa;
+extern pthread_mutex_t mutex_storage;
+extern _Atomic uint32_t proximo_jid;
 
 extern sem_t sem_new;     // Jobs esperando en NEW
 extern sem_t sem_grado;   // cupos libres de multiprogramación
@@ -89,5 +108,32 @@ void* planificador_corto_plazo(void* arg);
 void  liberar_core(t_core* core);
 void* atender_core(void* arg);
 void  registrar_core(int fd);
+
+
+bool placa_asignar(uint32_t jid, uint32_t tamanio, uint32_t* dir_logica);
+bool placa_liberar(uint32_t jid, uint32_t dir_logica);
+bool placa_cargar_pagina(uint32_t jid, uint32_t pagina);
+bool placa_leer(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, void* destino);
+bool placa_escribir(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, void* datos);
+void placa_deslockear(uint32_t jid);
+void placa_finalizar_job(uint32_t jid);
+bool leer_fragmentos(uint32_t jid, t_list* frags, void* destino);
+bool escribir_fragmentos(uint32_t jid, t_list* frags, void* datos, uint32_t tam_datos);
+bool storage_guardar(const char* nombre, void* datos, uint32_t tamanio);
+bool storage_cargar(const char* nombre, void** datos, uint32_t* tamanio);
+bool storage_eliminar(const char* nombre);
+
+//syscalls
+void atender_syscall_no_bloqueante(t_core* core, t_job* job, const char* linea);
+void atender_syscall_bloqueante(t_core* core, t_job* job, const char* linea,
+                                uint32_t tamanio, t_list* frags);
+void atender_page_fault(t_core* core, t_job* job, uint32_t pagina);
+void desbloquear_job(t_job* job, t_list* frags);
+
+//servicios
+typedef enum { SERV_LOADER, SERV_LABELER, SERV_LOGGER } t_tipo_servicio;
+void iniciar_servicios(void);
+void encolar_servicio(t_tipo_servicio tipo, t_job* job, const char* nombre,
+                      uint32_t tamanio, t_list* frags);
 
 #endif 
