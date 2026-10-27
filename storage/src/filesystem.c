@@ -71,3 +71,27 @@ int leer_superbloque(const char* ruta, char firma[12], uint32_t* tam_bloque,
     fclose(f);
     return 0;
 }
+
+uint32_t cantidad_entradas_directorio(t_layout l) {
+    return (l.bloques_directorio * l.tam_bloque) / TAM_ENTRADA_DIR;
+}
+
+int leer_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, t_entrada_dir* entrada) {
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    long posicion = (long) l.inicio_directorio * l.tam_bloque + (long) indice * TAM_ENTRADA_DIR;
+    fseek(f, posicion, SEEK_SET);
+
+    memset(entrada, 0, sizeof(t_entrada_dir));
+    if (fread(&entrada->estado, 1, 1, f) != 1 ||
+        fread(entrada->nombre, 1, 23, f) != 23 ||
+        fread(&entrada->tamanio, sizeof(uint32_t), 1, f) != 1 ||
+        fread(&entrada->primer_bloque, sizeof(uint32_t), 1, f) != 1) {
+        fclose(f);
+        return -1;
+    }
+
+    fclose(f);
+    return 0;
+}
