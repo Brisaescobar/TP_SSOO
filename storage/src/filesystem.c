@@ -53,3 +53,21 @@ int formatear_volumen(const char* ruta, t_layout l) {
     fclose(f);
     return 0;
 }
+
+int leer_superbloque(const char* ruta, char firma[12], uint32_t* tam_bloque,
+                     uint32_t* cant_bloques, uint32_t* bloques_directorio) {
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    memset(firma, 0, 12);
+    if (fread(firma, 1, 11, f) != 11 ||
+        fread(tam_bloque, sizeof(uint32_t), 1, f) != 1 ||
+        fread(cant_bloques, sizeof(uint32_t), 1, f) != 1 ||
+        fread(bloques_directorio, sizeof(uint32_t), 1, f) != 1) {
+        fclose(f);
+        return -1;
+    }
+
+    fclose(f);
+    return 0;
+}

@@ -15,4 +15,6 @@ typedef struct {
 
 t_layout calcular_layout(uint32_t tam_bloque, uint32_t cant_bloques, uint32_t bloques_directorio);
 int formatear_volumen(const char* ruta, t_layout l);
+int leer_superbloque(const char* ruta, char firma[12], uint32_t* tam_bloque,
+                     uint32_t* cant_bloques, uint32_t* bloques_directorio);
 #endif

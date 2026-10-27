@@ -8,6 +8,7 @@
 #include <commons/config.h>
 #include "filesystem.h"
 #include <sys/stat.h>
+#include "consola.h"
 void* atender_cliente(void* arg) {
     int fd_conexion = *(int*) arg;
     free(arg);
@@ -37,6 +38,20 @@ void* atender_cliente(void* arg) {
     close(fd_conexion);
     return NULL;
 }
+
+void* aceptar_conexiones(void* arg) {
+    int socket_escucha = *(int*) arg;
+    while (1) {
+        int* fd_conexion_ptr = malloc(sizeof(int));
+        *fd_conexion_ptr = accept(socket_escucha, NULL, NULL);
+
+        pthread_t hilo;
+        pthread_create(&hilo, NULL, atender_cliente, fd_conexion_ptr);
+        pthread_detach(hilo);
+    }
+    return NULL;
+}
+
 int main(int argc, char* argv[]) {
         if (argc < 2) {
         printf("Uso: %s storage.config\n", argv[0]);
@@ -77,13 +92,11 @@ int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
 bind(socket_escucha, (struct sockaddr*)&direccion, sizeof(direccion));
     listen(socket_escucha, 10);
     printf("Storage esperando conexiones...\n");
-while (1) {
-    int* fd_conexion_ptr = malloc(sizeof(int));
-*fd_conexion_ptr = accept(socket_escucha, NULL, NULL);
+    pthread_t hilo_accept;
+    pthread_create(&hilo_accept, NULL, aceptar_conexiones, &socket_escucha);
+    pthread_detach(hilo_accept);
 
-pthread_t hilo;
-pthread_create(&hilo, NULL, atender_cliente, fd_conexion_ptr);
-pthread_detach(hilo);
-}
+    iniciar_consola(ruta_volumen, layout);
     return 0;
-    }
+}
+   
