@@ -2,6 +2,7 @@
 #define FILESYSTEM_H
 
 #include <stdint.h>
+#include <commons/log.h>
 
 typedef struct {
     uint32_t tam_bloque;
@@ -43,4 +44,6 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
 int leer_bloque(const char* ruta, t_layout l, uint32_t bloque, void* salida, uint32_t cantidad);
 int leer_checkpoint(const char* ruta, t_layout l, const char* nombre, uint32_t cantidad, uint8_t* salida);
 int eliminar_checkpoint(const char* ruta, t_layout l, const char* nombre);
+void filesystem_set_logger(t_log* logger);
+void filesystem_set_retardo_bloque(uint32_t ms);
 #endif

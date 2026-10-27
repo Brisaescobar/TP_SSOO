@@ -4,6 +4,21 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/types.h>
+static t_log* logger = NULL;
+static uint32_t retardo_bloque_ms = 0;
+
+static void log_acceso_fat(uint32_t entrada, uint32_t valor) {
+    if (logger != NULL) {
+        log_info(logger, "## Acceso FAT - Entrada: %u - Valor: 0x%X", entrada, valor);
+    }
+}
+
+static void acceso_bloque(const char* nombre, uint32_t bloque) {
+    if (logger != NULL) {
+        log_info(logger, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre, bloque);
+    }
+    usleep(retardo_bloque_ms * 1000);
+}
 t_layout calcular_layout(uint32_t tam_bloque, uint32_t cant_bloques, uint32_t bloques_directorio) {
     t_layout l;
     l.tam_bloque = tam_bloque;
@@ -200,6 +215,7 @@ void liberar_cadena(uint32_t* fat, t_layout l, uint32_t primer_bloque) {
     while (actual >= l.inicio_datos && actual < l.cant_bloques) {
         uint32_t siguiente = fat[actual];
         fat[actual] = FAT_LIBRE;
+                   log_acceso_fat(actual, FAT_LIBRE);
         actual = siguiente;
     }
 }
@@ -233,16 +249,19 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
             return -1;
         }
         fat[b] = FAT_FIN;
+                   log_acceso_fat(b, FAT_FIN);
         if (anterior == 0) {
             primer = b;
         } else {
             fat[anterior] = b;
+                           log_acceso_fat(anterior, b);
         }
         anterior = b;
 
         uint32_t offset = i * l.tam_bloque;
         uint32_t resto = tamanio - offset;
         uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+                   acceso_bloque(nombre, b);
         escribir_bloque(ruta, l, b, (const char*)datos + offset, n);
     }
 
@@ -286,12 +305,15 @@ int leer_checkpoint(const char* ruta, t_layout l, const char* nombre, uint32_t c
     while (leidos < cantidad && actual >= l.inicio_datos && actual < l.cant_bloques) {
         uint32_t resto = cantidad - leidos;
         uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+                   acceso_bloque(nombre, actual);
         if (leer_bloque(ruta, l, actual, salida + leidos, n) != 0) {
             free(fat);
             return -1;
         }
         leidos += n;
-        actual = fat[actual];
+                  uint32_t siguiente = fat[actual];
+           log_acceso_fat(actual, siguiente);
+           actual = siguiente; 
     }
 
     free(fat);
@@ -315,4 +337,10 @@ int eliminar_checkpoint(const char* ruta, t_layout l, const char* nombre) {
     t_entrada_dir vacia;
     memset(&vacia, 0, sizeof(vacia));
     return escribir_entrada_directorio(ruta, l, indice, &vacia);
+}
+void filesystem_set_logger(t_log* logger_externo) {
+    logger = logger_externo;
+}
+void filesystem_set_retardo_bloque(uint32_t ms) {
+    retardo_bloque_ms = ms;
 }

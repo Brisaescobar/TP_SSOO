@@ -9,6 +9,7 @@
 #include "filesystem.h"
 #include <sys/stat.h>
 #include "consola.h"
+#include <commons/log.h>
 void* atender_cliente(void* arg) {
     int fd_conexion = *(int*) arg;
     free(arg);
@@ -64,6 +65,11 @@ int main(int argc, char* argv[]) {
     printf("No se pudo abrir el config: %s\n", argv[1]);
     return 1;
 }
+    t_log* logger_storage = log_create("storage.log", "STORAGE", true,
+        log_level_from_string(config_get_string_value(config, "LOG_LEVEL")));
+    filesystem_set_logger(logger_storage);
+    log_info(logger_storage, "Storage iniciado");
+        filesystem_set_retardo_bloque(config_get_int_value(config, "RETARDO_ACCESO_BLOQUE"));
 t_layout layout = calcular_layout(
     config_get_int_value(config, "TAM_BLOQUE"),
     config_get_int_value(config, "CANT_BLOQUES"),
