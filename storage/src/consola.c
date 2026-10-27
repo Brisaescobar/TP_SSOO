@@ -6,6 +6,8 @@
 #include <readline/history.h>
 #include <commons/string.h>
 #include "consola.h"
+#include <ctype.h>
+#include <stdint.h>
 
 static void comando_info(const char* ruta_volumen) {
     char firma[12];
@@ -33,6 +35,65 @@ static void comando_ls(const char* ruta_volumen, t_layout layout) {
                i, e.estado ? "OCUPADA" : "LIBRE", e.nombre, e.tamanio, e.primer_bloque);
     }
 }
+static int hex_a_bytes(const char* hex, uint8_t* salida, int max_bytes) {
+    size_t len = strlen(hex);
+    if (len == 0 || len % 2 != 0 || len / 2 > (size_t)max_bytes) return -1;
+
+    for (size_t i = 0; i < len; i++) {
+        if (!isxdigit((unsigned char)hex[i])) return -1;
+    }
+    for (size_t i = 0; i < len / 2; i++) {
+        char par[3] = { hex[2 * i], hex[2 * i + 1], '\0' };
+        salida[i] = (uint8_t)strtol(par, NULL, 16);
+    }
+    return (int)(len / 2);
+}
+
+static void comando_write(const char* ruta, t_layout layout, const char* nombre, const char* hex) {
+    if (strlen(nombre) > 23) {
+        printf("Nombre demasiado largo (maximo 23 caracteres)\n");
+        return;
+    }
+
+    uint8_t datos[20];
+    int cantidad = hex_a_bytes(hex, datos, 20);
+    if (cantidad < 0) {
+        printf("Contenido invalido: hexadecimal de cantidad par, hasta 20 bytes\n");
+        return;
+    }
+
+    if (guardar_checkpoint(ruta, layout, nombre, datos, cantidad) == 0) {
+        printf("OK: %s guardado (%d bytes)\n", nombre, cantidad);
+    } else {
+        printf("Error al guardar %s\n", nombre);
+    }
+}
+static void comando_cat(const char* ruta, t_layout layout, const char* nombre, const char* cant_texto) {
+    int cantidad = atoi(cant_texto);
+    if (cantidad <= 0 || cantidad > 1048576) {
+        printf("Cantidad de bytes invalida\n");
+        return;
+    }
+
+    uint8_t* buffer = malloc(cantidad);
+    int leidos = leer_checkpoint(ruta, layout, nombre, cantidad, buffer);
+    if (leidos < 0) {
+        printf("No existe el checkpoint %s\n", nombre);
+    } else {
+        for (int i = 0; i < leidos; i++) {
+            printf("%02X", buffer[i]);
+        }
+        printf("\n");
+    }
+    free(buffer);
+}
+static void comando_rm(const char* ruta, t_layout layout, const char* nombre) {
+    if (eliminar_checkpoint(ruta, layout, nombre) == 0) {
+        printf("OK: %s eliminado\n", nombre);
+    } else {
+        printf("No existe el checkpoint %s\n", nombre);
+    }
+}
 void iniciar_consola(const char* ruta_volumen, t_layout layout) {
     char* linea;
 
@@ -45,6 +106,24 @@ void iniciar_consola(const char* ruta_volumen, t_layout layout) {
                     comando_info(ruta_volumen);
                 } else if (strcasecmp(partes[0], "LS") == 0) {
                     comando_ls(ruta_volumen, layout);
+                } else if (strcasecmp(partes[0], "WRITE") == 0) {
+                    if (partes[1] == NULL || partes[2] == NULL) {
+                        printf("Uso: WRITE <nombre> <hexa>\n");
+                    } else {
+                        comando_write(ruta_volumen, layout, partes[1], partes[2]);
+                    }
+                } else if (strcasecmp(partes[0], "CAT") == 0) {
+                    if (partes[1] == NULL || partes[2] == NULL) {
+                        printf("Uso: CAT <nombre> <cantBytes>\n");
+                    } else {
+                        comando_cat(ruta_volumen, layout, partes[1], partes[2]);
+                    }
+                } else if (strcasecmp(partes[0], "RM") == 0) {
+                    if (partes[1] == NULL) {
+                        printf("Uso: RM <nombre>\n");
+                    } else {
+                        comando_rm(ruta_volumen, layout, partes[1]);
+                    }
                 } else {
                     printf("Comando desconocido: %s\n", partes[0]);
                 }
