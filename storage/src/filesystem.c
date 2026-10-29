@@ -1,0 +1,346 @@
+#include "filesystem.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/types.h>
+static t_log* logger = NULL;
+static uint32_t retardo_bloque_ms = 0;
+
+static void log_acceso_fat(uint32_t entrada, uint32_t valor) {
+    if (logger != NULL) {
+        log_info(logger, "## Acceso FAT - Entrada: %u - Valor: 0x%X", entrada, valor);
+    }
+}
+
+static void acceso_bloque(const char* nombre, uint32_t bloque) {
+    if (logger != NULL) {
+        log_info(logger, "## Acceso Bloque - Checkpoint: %s - Bloque: %u", nombre, bloque);
+    }
+    usleep(retardo_bloque_ms * 1000);
+}
+t_layout calcular_layout(uint32_t tam_bloque, uint32_t cant_bloques, uint32_t bloques_directorio) {
+    t_layout l;
+    l.tam_bloque = tam_bloque;
+    l.cant_bloques = cant_bloques;
+    l.bloques_directorio = bloques_directorio;
+
+    uint32_t bytes_fat = cant_bloques * sizeof(uint32_t);
+    l.bloques_fat = (bytes_fat + tam_bloque - 1) / tam_bloque;
+
+    l.inicio_fat = 1;
+    l.inicio_directorio = l.inicio_fat + l.bloques_fat;
+    l.inicio_datos = l.inicio_directorio + l.bloques_directorio;
+    return l;
+}
+int formatear_volumen(const char* ruta, t_layout l) {
+    FILE* f = fopen(ruta, "wb");
+    if (f == NULL) return -1;
+
+    // 1) Crear el archivo con el tamaño total, todo en ceros
+    if (ftruncate(fileno(f), (off_t) l.cant_bloques * l.tam_bloque) != 0) {
+        fclose(f);
+        return -1;
+    }
+
+    // 2) Armar el bloque 0 (superbloque) en memoria
+    uint8_t* bloque0 = calloc(1, l.tam_bloque);
+    memcpy(bloque0, "FAT32_TRAIN", 11);
+    memcpy(bloque0 + 11, &l.tam_bloque, 4);
+    memcpy(bloque0 + 15, &l.cant_bloques, 4);
+    memcpy(bloque0 + 19, &l.bloques_directorio, 4);
+
+    // 3) Escribirlo al principio del archivo
+    fseek(f, 0, SEEK_SET);
+    fwrite(bloque0, 1, l.tam_bloque, f);
+        // 4) Armar la tabla FAT en memoria
+    uint32_t* fat = calloc(l.cant_bloques, sizeof(uint32_t));
+    for (uint32_t i = 0; i < l.inicio_datos; i++) {
+        fat[i] = 0x0FFFFFFE;   // bloque reservado
+    }
+
+    // 5) Escribirla donde empieza la FAT
+    fseek(f, (long) l.inicio_fat * l.tam_bloque, SEEK_SET);
+    fwrite(fat, sizeof(uint32_t), l.cant_bloques, f);
+    free(fat);
+
+    free(bloque0);
+    fclose(f);
+    return 0;
+}
+
+int leer_superbloque(const char* ruta, char firma[12], uint32_t* tam_bloque,
+                     uint32_t* cant_bloques, uint32_t* bloques_directorio) {
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    memset(firma, 0, 12);
+    if (fread(firma, 1, 11, f) != 11 ||
+        fread(tam_bloque, sizeof(uint32_t), 1, f) != 1 ||
+        fread(cant_bloques, sizeof(uint32_t), 1, f) != 1 ||
+        fread(bloques_directorio, sizeof(uint32_t), 1, f) != 1) {
+        fclose(f);
+        return -1;
+    }
+
+    fclose(f);
+    return 0;
+}
+
+uint32_t cantidad_entradas_directorio(t_layout l) {
+    return (l.bloques_directorio * l.tam_bloque) / TAM_ENTRADA_DIR;
+}
+
+int leer_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, t_entrada_dir* entrada) {
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    long posicion = (long) l.inicio_directorio * l.tam_bloque + (long) indice * TAM_ENTRADA_DIR;
+    fseek(f, posicion, SEEK_SET);
+
+    memset(entrada, 0, sizeof(t_entrada_dir));
+    if (fread(&entrada->estado, 1, 1, f) != 1 ||
+        fread(entrada->nombre, 1, 23, f) != 23 ||
+        fread(&entrada->tamanio, sizeof(uint32_t), 1, f) != 1 ||
+        fread(&entrada->primer_bloque, sizeof(uint32_t), 1, f) != 1) {
+        fclose(f);
+        return -1;
+    }
+
+    fclose(f);
+    return 0;
+}
+
+int leer_fat(const char* ruta, t_layout l, uint32_t** fat) {
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    *fat = malloc(l.cant_bloques * sizeof(uint32_t));
+    if (*fat == NULL) {
+        fclose(f);
+        return -1;
+    }
+
+    fseek(f, (long)l.inicio_fat * l.tam_bloque, SEEK_SET);
+    size_t leidos = fread(*fat, sizeof(uint32_t), l.cant_bloques, f);
+    fclose(f);
+
+    if (leidos != l.cant_bloques) {
+        free(*fat);
+        *fat = NULL;
+        return -1;
+    }
+    return 0;
+}
+uint32_t buscar_bloque_libre(const uint32_t* fat, t_layout l) {
+    for (uint32_t i = l.inicio_datos; i < l.cant_bloques; i++) {
+        if (fat[i] == FAT_LIBRE) {
+            return i;
+        }
+    }
+    return 0;
+}
+int escribir_fat(const char* ruta, t_layout l, const uint32_t* fat) {
+    FILE* f = fopen(ruta, "r+b");
+    if (f == NULL) return -1;
+
+    fseek(f, (long)l.inicio_fat * l.tam_bloque, SEEK_SET);
+    size_t escritos = fwrite(fat, sizeof(uint32_t), l.cant_bloques, f);
+    fflush(f);
+    fclose(f);
+
+    return (escritos == l.cant_bloques) ? 0 : -1;
+}
+
+int escribir_bloque(const char* ruta, t_layout l, uint32_t bloque, const void* datos, uint32_t cantidad) {
+    if (cantidad > l.tam_bloque) return -1;
+
+    FILE* f = fopen(ruta, "r+b");
+    if (f == NULL) return -1;
+
+    char* buffer = calloc(1, l.tam_bloque);
+    memcpy(buffer, datos, cantidad);
+
+    fseek(f, (long)bloque * l.tam_bloque, SEEK_SET);
+    size_t escritos = fwrite(buffer, 1, l.tam_bloque, f);
+    fflush(f);
+
+    free(buffer);
+    fclose(f);
+    return (escritos == l.tam_bloque) ? 0 : -1;
+}
+int buscar_entrada(const char* ruta, t_layout l, const char* nombre) {
+    uint32_t total = cantidad_entradas_directorio(l);
+    for (uint32_t i = 0; i < total; i++) {
+        t_entrada_dir e;
+        if (leer_entrada_directorio(ruta, l, i, &e) != 0) return -1;
+        if (e.estado && strncmp(e.nombre, nombre, 23) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int buscar_entrada_libre(const char* ruta, t_layout l) {
+    uint32_t total = cantidad_entradas_directorio(l);
+    for (uint32_t i = 0; i < total; i++) {
+        t_entrada_dir e;
+        if (leer_entrada_directorio(ruta, l, i, &e) != 0) return -1;
+        if (!e.estado) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int escribir_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, const t_entrada_dir* entrada) {
+    FILE* f = fopen(ruta, "r+b");
+    if (f == NULL) return -1;
+
+    char buf[TAM_ENTRADA_DIR] = {0};
+    buf[0] = entrada->estado;
+    strncpy(buf + 1, entrada->nombre, 23);
+    memcpy(buf + 24, &entrada->tamanio, sizeof(uint32_t));
+    memcpy(buf + 28, &entrada->primer_bloque, sizeof(uint32_t));
+
+    fseek(f, (long)l.inicio_directorio * l.tam_bloque + (long)indice * TAM_ENTRADA_DIR, SEEK_SET);
+    size_t escritos = fwrite(buf, 1, TAM_ENTRADA_DIR, f);
+    fflush(f);
+    fclose(f);
+
+    return (escritos == TAM_ENTRADA_DIR) ? 0 : -1;
+}
+void liberar_cadena(uint32_t* fat, t_layout l, uint32_t primer_bloque) {
+    uint32_t actual = primer_bloque;
+    while (actual >= l.inicio_datos && actual < l.cant_bloques) {
+        uint32_t siguiente = fat[actual];
+        fat[actual] = FAT_LIBRE;
+                   log_acceso_fat(actual, FAT_LIBRE);
+        actual = siguiente;
+    }
+}
+
+int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const void* datos, uint32_t tamanio) {
+    uint32_t* fat = NULL;
+    if (leer_fat(ruta, l, &fat) != 0) return -1;
+
+    int indice = buscar_entrada(ruta, l, nombre);
+    if (indice >= 0) {
+        t_entrada_dir vieja;
+        leer_entrada_directorio(ruta, l, indice, &vieja);
+        liberar_cadena(fat, l, vieja.primer_bloque);
+    } else {
+        indice = buscar_entrada_libre(ruta, l);
+        if (indice < 0) {
+            free(fat);
+            return -1;
+        }
+    }
+
+    uint32_t necesarios = (tamanio + l.tam_bloque - 1) / l.tam_bloque;
+    if (necesarios == 0) necesarios = 1;
+
+    uint32_t primer = 0;
+    uint32_t anterior = 0;
+    for (uint32_t i = 0; i < necesarios; i++) {
+        uint32_t b = buscar_bloque_libre(fat, l);
+        if (b == 0) {
+            free(fat);
+            return -1;
+        }
+        fat[b] = FAT_FIN;
+                   log_acceso_fat(b, FAT_FIN);
+        if (anterior == 0) {
+            primer = b;
+        } else {
+            fat[anterior] = b;
+                           log_acceso_fat(anterior, b);
+        }
+        anterior = b;
+
+        uint32_t offset = i * l.tam_bloque;
+        uint32_t resto = tamanio - offset;
+        uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+                   acceso_bloque(nombre, b);
+        escribir_bloque(ruta, l, b, (const char*)datos + offset, n);
+    }
+
+    escribir_fat(ruta, l, fat);
+    free(fat);
+
+    t_entrada_dir e;
+    memset(&e, 0, sizeof(e));
+    e.estado = 1;
+    strncpy(e.nombre, nombre, 23);
+    e.tamanio = tamanio;
+    e.primer_bloque = primer;
+    return escribir_entrada_directorio(ruta, l, indice, &e);
+}
+int leer_bloque(const char* ruta, t_layout l, uint32_t bloque, void* salida, uint32_t cantidad) {
+    if (cantidad > l.tam_bloque) return -1;
+
+    FILE* f = fopen(ruta, "rb");
+    if (f == NULL) return -1;
+
+    fseek(f, (long)bloque * l.tam_bloque, SEEK_SET);
+    size_t leidos = fread(salida, 1, cantidad, f);
+    fclose(f);
+
+    return (leidos == cantidad) ? 0 : -1;
+}
+
+int leer_checkpoint(const char* ruta, t_layout l, const char* nombre, uint32_t cantidad, uint8_t* salida) {
+    int indice = buscar_entrada(ruta, l, nombre);
+    if (indice < 0) return -1;
+
+    t_entrada_dir e;
+    if (leer_entrada_directorio(ruta, l, indice, &e) != 0) return -1;
+    if (cantidad > e.tamanio) cantidad = e.tamanio;
+
+    uint32_t* fat = NULL;
+    if (leer_fat(ruta, l, &fat) != 0) return -1;
+
+    uint32_t actual = e.primer_bloque;
+    uint32_t leidos = 0;
+    while (leidos < cantidad && actual >= l.inicio_datos && actual < l.cant_bloques) {
+        uint32_t resto = cantidad - leidos;
+        uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+                   acceso_bloque(nombre, actual);
+        if (leer_bloque(ruta, l, actual, salida + leidos, n) != 0) {
+            free(fat);
+            return -1;
+        }
+        leidos += n;
+                  uint32_t siguiente = fat[actual];
+           log_acceso_fat(actual, siguiente);
+           actual = siguiente; 
+    }
+
+    free(fat);
+    return (int)leidos;
+}
+int eliminar_checkpoint(const char* ruta, t_layout l, const char* nombre) {
+    int indice = buscar_entrada(ruta, l, nombre);
+    if (indice < 0) return -1;
+
+    t_entrada_dir e;
+    if (leer_entrada_directorio(ruta, l, indice, &e) != 0) return -1;
+
+    uint32_t* fat = NULL;
+    if (leer_fat(ruta, l, &fat) != 0) return -1;
+
+    liberar_cadena(fat, l, e.primer_bloque);
+    int resultado = escribir_fat(ruta, l, fat);
+    free(fat);
+    if (resultado != 0) return -1;
+
+    t_entrada_dir vacia;
+    memset(&vacia, 0, sizeof(vacia));
+    return escribir_entrada_directorio(ruta, l, indice, &vacia);
+}
+void filesystem_set_logger(t_log* logger_externo) {
+    logger = logger_externo;
+}
+void filesystem_set_retardo_bloque(uint32_t ms) {
+    retardo_bloque_ms = ms;
+}
