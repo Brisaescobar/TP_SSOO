@@ -96,7 +96,7 @@ void handshake_cliente(int socket_servidor, int32_t handshake, t_log* logger) {
 }
 
 // -------------------------------------------------------
-// BUFFER 
+// BUFFER
 // -------------------------------------------------------
 
 t_buffer* crear_buffer(uint32_t size) {
@@ -157,7 +157,7 @@ char* leer_string_buffer(t_buffer* buffer) {
 }
 
 // -------------------------------------------------------
-// PAQUETE 
+// PAQUETE
 // -------------------------------------------------------
 
 t_paquete* crear_paquete(t_buffer* buffer, t_cod_operacion codigo_operacion) {

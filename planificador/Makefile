@@ -23,6 +23,7 @@ AR=ar
 ARFLAGS=rcs
 MAKE=make --no-print-directory
 
+
 # Set prerrequisites
 SRCS_C += $(shell find src -iname "*.c")
 SRCS_H += $(shell find src -iname "*.h")
