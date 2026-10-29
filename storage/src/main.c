@@ -10,21 +10,21 @@
 #include <sys/stat.h>
 #include "consola.h"
 #include <commons/log.h>
+   #include <utils/hello.h>
+   static t_log* logger_handshake;
+
 void* atender_cliente(void* arg) {
     int fd_conexion = *(int*) arg;
     free(arg);
-
-    int codigo_modulo;
-    recv(fd_conexion, &codigo_modulo, sizeof(int), MSG_WAITALL);
-
+       int codigo_modulo = handshake_servidor(fd_conexion, logger_handshake);    
     switch (codigo_modulo) {
-        case 0:
-            printf("## Modulo: PLANIFICADOR\n");
-            break;
         case 1:
             printf("## Modulo: CORE\n");
             break;
         case 2:
+            printf("## Modulo: PLANIFICADOR\n");
+            break;
+        case 3:
             printf("## Modulo: PLACA\n");
             break;
         default:
@@ -32,11 +32,6 @@ void* atender_cliente(void* arg) {
             break;
     }
 
-    int paquete_prueba;
-    recv(fd_conexion, &paquete_prueba, sizeof(int), MSG_WAITALL);
-    printf("Paquete de prueba recibido: %d\n", paquete_prueba);
-
-    close(fd_conexion);
     return NULL;
 }
 
@@ -69,6 +64,7 @@ int main(int argc, char* argv[]) {
         log_level_from_string(config_get_string_value(config, "LOG_LEVEL")));
     filesystem_set_logger(logger_storage);
     log_info(logger_storage, "Storage iniciado");
+   logger_handshake = logger_storage;
         filesystem_set_retardo_bloque(config_get_int_value(config, "RETARDO_ACCESO_BLOQUE"));
 t_layout layout = calcular_layout(
     config_get_int_value(config, "TAM_BLOQUE"),
