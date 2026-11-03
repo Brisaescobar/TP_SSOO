@@ -1,3 +1,4 @@
+#include "solicitudes.h"
 #include <stdio.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -32,6 +33,9 @@ void* atender_cliente(void* arg) {
             break;
     }
 
+    if (codigo_modulo == 2) {
+        atender_planificador(fd_conexion);
+    }
     return NULL;
 }
 
@@ -94,7 +98,9 @@ int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
 bind(socket_escucha, (struct sockaddr*)&direccion, sizeof(direccion));
     listen(socket_escucha, 10);
     printf("Storage esperando conexiones...\n");
-    pthread_t hilo_accept;
+    
+solicitudes_init(logger_storage, ruta_volumen, layout);
+pthread_t hilo_accept;
     pthread_create(&hilo_accept, NULL, aceptar_conexiones, &socket_escucha);
     pthread_detach(hilo_accept);
 
