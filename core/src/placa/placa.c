@@ -44,7 +44,25 @@ void placa_leer(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, void* desti
     agregar_uint32_a_buffer(buffer, tamanio);
     enviar_paquete(crear_paquete(buffer, OP_LEER_MEMORIA), placa);
 
-    destruir_paquete(esperar_respuesta_placa("ESCRIBIR_MEMORIA"));
+    t_paquete* respuesta = esperar_respuesta_placa("LEER_MEMORIA");
+
+    if (respuesta->codigo_operacion != OP_OK
+        || respuesta->buffer->size < sizeof(uint32_t) + tamanio) {
+        log_error(logger_core, "## JID: %u - La Placa rechazo la lectura - Dirección Física: %u - Tamaño: %u",
+                  jid, dir_fisica, tamanio);
+        destruir_paquete(respuesta);
+        exit(EXIT_FAILURE);
+    }
+
+    uint32_t longitud = leer_uint32_buffer(respuesta->buffer);
+    if (longitud != tamanio) {
+        log_error(logger_core, "## JID: %u - La Placa devolvio %u bytes y se pidieron %u", jid, longitud, tamanio);
+        destruir_paquete(respuesta);
+        exit(EXIT_FAILURE);
+    }
+
+    leer_buffer(respuesta->buffer, destino, tamanio);   // antes se descartaba la respuesta
+    destruir_paquete(respuesta);
 }
 
 void placa_escribir(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, const void* datos) {
@@ -55,7 +73,14 @@ void placa_escribir(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, const v
     agregar_a_buffer(buffer, (void*)datos, tamanio);
     enviar_paquete(crear_paquete(buffer, OP_ESCRIBIR_MEMORIA), placa);
 
-    destruir_paquete(esperar_respuesta_placa("ESCRIBIR_MEMORIA")); // ACK
+    t_paquete* respuesta = esperar_respuesta_placa("ESCRIBIR_MEMORIA");
+    if (respuesta->codigo_operacion != OP_OK) {
+        log_error(logger_core, "## JID: %u - La Placa rechazo la escritura - Dirección Física: %u - Tamaño: %u",
+                  jid, dir_fisica, tamanio);
+        destruir_paquete(respuesta);
+        exit(EXIT_FAILURE);
+    }
+    destruir_paquete(respuesta);   
 }
 
 void placa_deslockear_paginas(uint32_t jid) {

@@ -217,6 +217,40 @@ static void ejecutar_entrenamiento(char** partes) {
 }
 
 // ----------------------------
+// HELPERS
+// ----------------------------
+static char** tokenizar(const char* linea, int* cantidad) {
+    char** tokens = calloc(strlen(linea) / 2 + 2, sizeof(char*));   // NULL-terminated (string_array_destroy)
+    char* copia = strdup(linea);
+    char* guardado = NULL;
+    int n = 0;
+
+    for (char* t = strtok_r(copia, " \t\r\n", &guardado); t != NULL; t = strtok_r(NULL, " \t\r\n", &guardado))
+        tokens[n++] = strdup(t);
+
+    free(copia);
+    *cantidad = n;
+    return tokens;
+}
+
+static int cantidad_argumentos(const char* op) {
+    static const struct { const char* nombre; int args; } tabla[] = {
+        {"NOOP", 0}, {"EXIT", 0},
+        {"SET", 2}, {"SUM", 2}, {"SUB", 2}, {"JNZ", 2},
+        {"FORWARD", 4}, {"BACKWARD", 4}, {"UPDATE", 3},
+        {"INIT_JOB", 1}, {"ALLOC", 2}, {"FREE", 1},
+        {"LOAD_BATCH", 3}, {"LABEL", 2}, {"REPORT", 2},
+        {"SAVE_CHECKPOINT", 3}, {"LOAD_CHECKPOINT", 3}, {"DELETE_CHECKPOINT", 1},
+    };
+    for (size_t i = 0; i < sizeof(tabla) / sizeof(tabla[0]); i++)
+        if (strcmp(op, tabla[i].nombre) == 0) return tabla[i].args;
+    return -1;
+}
+
+
+
+
+// ----------------------------
 // EJECUTAR INSTRUCCION
 // ----------------------------
 
