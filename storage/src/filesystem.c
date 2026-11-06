@@ -239,12 +239,13 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
 
     uint32_t necesarios = (tamanio + l.tam_bloque - 1) / l.tam_bloque;
     if (necesarios == 0) necesarios = 1;
-
+    uint32_t* bloques = malloc(necesarios * sizeof(uint32_t));
     uint32_t primer = 0;
     uint32_t anterior = 0;
     for (uint32_t i = 0; i < necesarios; i++) {
         uint32_t b = buscar_bloque_libre(fat, l);
         if (b == 0) {
+            free(bloques);
             free(fat);
             return -1;
         }
@@ -257,16 +258,9 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
                            log_acceso_fat(anterior, b);
         }
         anterior = b;
-
-        uint32_t offset = i * l.tam_bloque;
-        uint32_t resto = tamanio - offset;
-        uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
-                   acceso_bloque(nombre, b);
-        escribir_bloque(ruta, l, b, (const char*)datos + offset, n);
+        bloques[i] = b;
     }
 
-    escribir_fat(ruta, l, fat);
-    free(fat);
 
     t_entrada_dir e;
     memset(&e, 0, sizeof(e));
@@ -274,6 +268,18 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
     strncpy(e.nombre, nombre, 23);
     e.tamanio = tamanio;
     e.primer_bloque = primer;
+
+    for (uint32_t i = 0; i < necesarios; i++) {
+        uint32_t offset = i * l.tam_bloque;
+        uint32_t resto = tamanio - offset;
+        uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+        acceso_bloque(nombre, bloques[i]);
+        escribir_bloque(ruta, l, bloques[i], (const char*)datos + offset, n);
+    }
+    free(bloques);
+
+    escribir_fat(ruta, l, fat);
+    free(fat);
     return escribir_entrada_directorio(ruta, l, indice, &e);
 }
 int leer_bloque(const char* ruta, t_layout l, uint32_t bloque, void* salida, uint32_t cantidad) {
