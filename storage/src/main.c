@@ -90,6 +90,7 @@ if (access(ruta_volumen, F_OK) != 0) {
         return 1;
     }
 }
+filesystem_recuperar(ruta_volumen, layout, logger_storage);
 int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     int socket_escucha = socket(AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in direccion;

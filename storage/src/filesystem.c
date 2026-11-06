@@ -5,6 +5,8 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include "journal.h"
+#include <stdbool.h>
+#include <commons/collections/list.h>
 static t_log* logger = NULL;
 static uint32_t retardo_bloque_ms = 0;
 
@@ -400,4 +402,88 @@ void filesystem_set_logger(t_log* logger_externo) {
 }
 void filesystem_set_retardo_bloque(uint32_t ms) {
     retardo_bloque_ms = ms;
+}
+static void aplicar_linea(const char* ruta, t_layout l, uint32_t* fat, const char* linea) {
+    uint32_t a, b;
+    if (sscanf(linea, "OP_FAT: Entrada 0x%X -> Valor 0x%X", &a, &b) == 2) {
+        fat[a] = b;
+    } else if (sscanf(linea, "OP_WRITE: Bloque 0x%X", &a) == 1) {
+        const char* hex = strstr(linea, "Contenido: ") + 11;
+        uint32_t n = strlen(hex) / 2;
+        uint8_t* datos = malloc(n ? n : 1);
+        for (uint32_t k = 0; k < n; k++) {
+            sscanf(hex + 2 * k, "%2hhX", &datos[k]);
+        }
+        escribir_bloque(ruta, l, a, datos, n);
+        free(datos);
+    } else if (strncmp(linea, "OP_DIR:", 7) == 0) {
+        int indice;
+        sscanf(linea, "OP_DIR: Directorio %d", &indice);
+        t_entrada_dir e;
+        memset(&e, 0, sizeof(e));
+        const char* q1 = strchr(linea, '"');
+        const char* q2 = q1 ? strchr(q1 + 1, '"') : NULL;
+        if (q1 && q2 && q2 > q1 + 1) {
+            uint32_t largo = q2 - q1 - 1;
+            e.estado = 1;
+            memcpy(e.nombre, q1 + 1, largo > 23 ? 23 : largo);
+            sscanf(strstr(q2, "Tama"), "%*s %u", &e.tamanio);
+            sscanf(strstr(q2, "0x"), "0x%X", &e.primer_bloque);
+        }
+        escribir_entrada_directorio(ruta, l, indice, &e);
+    }
+}
+static void aplicar_asiento(const char* ruta, t_layout l, t_list* lineas) {
+    uint32_t* fat = NULL;
+    if (leer_fat(ruta, l, &fat) != 0) return;
+    for (int i = 0; i < list_size(lineas); i++) {
+        aplicar_linea(ruta, l, fat, list_get(lineas, i));
+    }
+    escribir_fat(ruta, l, fat);
+    free(fat);
+}
+void filesystem_recuperar(const char* ruta, t_layout l, t_log* log) {
+    FILE* f = fopen(journal_ruta(), "r");
+    if (f == NULL) return;
+
+    t_list* lineas = list_create();
+    uint32_t id = 0, x;
+    bool hay_asiento = false, commit = false, applied = false;
+    char* linea = NULL;
+    size_t cap = 0;
+
+    while (true) {
+        bool fin = (getline(&linea, &cap, f) == -1);
+        uint32_t nuevo;
+        if (fin || sscanf(linea, "RECORD_STARTED: %u", &nuevo) == 1) {
+            if (hay_asiento) {
+                if (commit && !applied) {
+                    aplicar_asiento(ruta, l, lineas);
+                    journal_marca(id, "APPLIED");
+                    log_info(log, "## Recuperación - Asiento: %u - APLICADO", id);
+                } else {
+                    log_info(log, "## Recuperación - Asiento: %u - DESCARTADO", id);
+                }
+                list_clean_and_destroy_elements(lineas, free);
+            }
+            if (fin) break;
+            id = nuevo;
+            hay_asiento = true;
+            commit = false;
+            applied = false;
+            continue;
+        }
+        linea[strcspn(linea, "\n")] = '\0';
+        if (sscanf(linea, "RECORD_COMMITED %u", &x) == 1) {
+            if (x == id) commit = true;
+        } else if (sscanf(linea, "RECORD_APPLIED %u", &x) == 1) {
+            if (x == id) applied = true;
+        } else if (hay_asiento) {
+            list_add(lineas, strdup(linea));
+        }
+    }
+
+    free(linea);
+    fclose(f);
+    list_destroy(lineas);
 }

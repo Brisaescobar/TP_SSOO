@@ -56,3 +56,6 @@ void journal_marca(uint32_t id, const char* marca) {
     escribir_linea(linea);
     log_info(logger, "## Nueva marca en asiento: %u: - %s", id, marca);
 }
+const char* journal_ruta(void) {
+    return ruta_journal;
+}
