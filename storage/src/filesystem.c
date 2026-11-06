@@ -370,15 +370,30 @@ int eliminar_checkpoint(const char* ruta, t_layout l, const char* nombre) {
 
     uint32_t* fat = NULL;
     if (leer_fat(ruta, l, &fat) != 0) return -1;
-
+    uint32_t* fat_original = malloc(l.cant_bloques * sizeof(uint32_t));
+    memcpy(fat_original, fat, l.cant_bloques * sizeof(uint32_t));
     liberar_cadena(fat, l, e.primer_bloque);
+    uint32_t id = journal_iniciar_asiento();
+    char linea[160];
+    snprintf(linea, sizeof(linea), "OP_DIR: Directorio %d - Checkpoint \"\" - Tamaño 0 - Bloque Inicial 0x00000000", indice);
+    journal_modificacion(id, linea);
+    for (uint32_t i = 0; i < l.cant_bloques; i++) {
+        if (fat[i] != fat_original[i]) {
+            snprintf(linea, sizeof(linea), "OP_FAT: Entrada 0x%08X -> Valor 0x%08X", i, fat[i]);
+            journal_modificacion(id, linea);
+        }
+    }
+    free(fat_original);
+    journal_marca(id, "COMMIT");
     int resultado = escribir_fat(ruta, l, fat);
     free(fat);
     if (resultado != 0) return -1;
 
     t_entrada_dir vacia;
     memset(&vacia, 0, sizeof(vacia));
-    return escribir_entrada_directorio(ruta, l, indice, &vacia);
+    int r = escribir_entrada_directorio(ruta, l, indice, &vacia);
+    journal_marca(id, "APPLIED");
+    return r;
 }
 void filesystem_set_logger(t_log* logger_externo) {
     logger = logger_externo;
