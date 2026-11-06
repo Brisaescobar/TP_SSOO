@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include "consola.h"
 #include <commons/log.h>
+#include "journal.h"
    #include <utils/hello.h>
    static t_log* logger_handshake;
 
@@ -78,6 +79,7 @@ printf("FAT: %u bloques - Directorio desde bloque %u - Datos desde bloque %u\n",
        layout.bloques_fat, layout.inicio_directorio, layout.inicio_datos);
        char* path_storage = config_get_string_value(config, "PATH_STORAGE");
 mkdir(path_storage, 0755);
+journal_init(logger_storage, path_storage, config_get_int_value(config, "RETARDO_COMMIT"));
 char ruta_volumen[256];
 snprintf(ruta_volumen, sizeof(ruta_volumen), "%svolumen.fat", path_storage);
 

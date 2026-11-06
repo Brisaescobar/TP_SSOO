@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/types.h>
+#include "journal.h"
 static t_log* logger = NULL;
 static uint32_t retardo_bloque_ms = 0;
 
@@ -219,11 +220,20 @@ void liberar_cadena(uint32_t* fat, t_layout l, uint32_t primer_bloque) {
         actual = siguiente;
     }
 }
-
+static void anotar_write(uint32_t id, uint32_t bloque, const uint8_t* datos, uint32_t n) {
+    char* linea = malloc(64 + n * 2 + 1);
+    int pos = sprintf(linea, "OP_WRITE: Bloque 0x%08X - Contenido: ", bloque);
+    for (uint32_t k = 0; k < n; k++) {
+        pos += sprintf(linea + pos, "%02X", datos[k]);
+    }
+    journal_modificacion(id, linea);
+    free(linea);
+}
 int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const void* datos, uint32_t tamanio) {
     uint32_t* fat = NULL;
     if (leer_fat(ruta, l, &fat) != 0) return -1;
-
+    uint32_t* fat_original = malloc(l.cant_bloques * sizeof(uint32_t));
+    memcpy(fat_original, fat, l.cant_bloques * sizeof(uint32_t));
     int indice = buscar_entrada(ruta, l, nombre);
     if (indice >= 0) {
         t_entrada_dir vieja;
@@ -232,6 +242,7 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
     } else {
         indice = buscar_entrada_libre(ruta, l);
         if (indice < 0) {
+            free(fat_original);
             free(fat);
             return -1;
         }
@@ -246,6 +257,7 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
         uint32_t b = buscar_bloque_libre(fat, l);
         if (b == 0) {
             free(bloques);
+            free(fat_original);
             free(fat);
             return -1;
         }
@@ -268,7 +280,29 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
     strncpy(e.nombre, nombre, 23);
     e.tamanio = tamanio;
     e.primer_bloque = primer;
+    uint32_t id = journal_iniciar_asiento();
+    char linea[160];
 
+    snprintf(linea, sizeof(linea), "OP_DIR: Directorio %d - Checkpoint \"%s\" - Tamaño %u - Bloque Inicial 0x%08X",
+             indice, e.nombre, e.tamanio, e.primer_bloque);
+    journal_modificacion(id, linea);
+
+    for (uint32_t i = 0; i < l.cant_bloques; i++) {
+        if (fat[i] != fat_original[i]) {
+            snprintf(linea, sizeof(linea), "OP_FAT: Entrada 0x%08X -> Valor 0x%08X", i, fat[i]);
+            journal_modificacion(id, linea);
+        }
+    }
+    free(fat_original);
+
+    for (uint32_t i = 0; i < necesarios; i++) {
+        uint32_t offset = i * l.tam_bloque;
+        uint32_t resto = tamanio - offset;
+        uint32_t n = (resto < l.tam_bloque) ? resto : l.tam_bloque;
+        anotar_write(id, bloques[i], (const uint8_t*)datos + offset, n);
+    }
+
+    journal_marca(id, "COMMIT");
     for (uint32_t i = 0; i < necesarios; i++) {
         uint32_t offset = i * l.tam_bloque;
         uint32_t resto = tamanio - offset;
@@ -280,7 +314,9 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
 
     escribir_fat(ruta, l, fat);
     free(fat);
-    return escribir_entrada_directorio(ruta, l, indice, &e);
+    int r = escribir_entrada_directorio(ruta, l, indice, &e);
+    journal_marca(id, "APPLIED");
+    return r;
 }
 int leer_bloque(const char* ruta, t_layout l, uint32_t bloque, void* salida, uint32_t cantidad) {
     if (cantidad > l.tam_bloque) return -1;
