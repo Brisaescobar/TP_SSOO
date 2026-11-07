@@ -246,7 +246,7 @@ int guardar_checkpoint(const char* ruta, t_layout l, const char* nombre, const v
         if (indice < 0) {
             free(fat_original);
             free(fat);
-            return -1;
+            return -2;
         }
     }
 

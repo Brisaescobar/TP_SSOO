@@ -21,18 +21,17 @@ void* atender_cliente(void* arg) {
        int codigo_modulo = handshake_servidor(fd_conexion, logger_handshake);    
     switch (codigo_modulo) {
         case 1:
-            printf("## Modulo: CORE\n");
+            log_info(logger_handshake, "## Módulo: CORE");
             break;
         case 2:
-            printf("## Modulo: PLANIFICADOR\n");
+            log_info(logger_handshake, "## Módulo: PLANIFICADOR");
             break;
         case 3:
-            printf("## Modulo: PLACA\n");
+            log_info(logger_handshake, "## Módulo: PLACA");
             break;
         default:
-            printf("## Modulo desconocido (codigo %d)\n", codigo_modulo);
-            break;
-    }
+            log_info(logger_handshake, "## Módulo desconocido (codigo %d)", codigo_modulo);
+            break;    }
 
     if (codigo_modulo == 2) {
         atender_planificador(fd_conexion);

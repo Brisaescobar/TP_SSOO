@@ -8,7 +8,7 @@
 static t_log* logger;
 static char ruta_volumen[256];
 static t_layout layout;
-static pthread_mutex_t mutex_fs = PTHREAD_MUTEX_INITIALIZER;
+ pthread_mutex_t mutex_fs = PTHREAD_MUTEX_INITIALIZER;
 
 void solicitudes_init(t_log* l, const char* ruta, t_layout lay) {
     logger = l;
@@ -36,8 +36,11 @@ static void guardar(int fd, t_buffer* b) {
     if (r == 0) {
         log_info(logger, "## Guardado Checkpoint: %s - Tamaño: %u completada", nombre, tamanio);
         responder(fd, OP_OK, crear_buffer(0));
+    } else if (r == -2) {
+        log_error(logger, "## ERROR - Directorio lleno al intentar guardar: %s", nombre);
+        responder(fd, OP_ERROR, crear_buffer(0));
     } else {
-        log_error(logger, "## ERROR - Falta de espacio en FAT / Directorio lleno al intentar guardar: %s", nombre);
+        log_error(logger, "## ERROR - Falta de espacio en FAT al intentar guardar: %s", nombre);
         responder(fd, OP_ERROR, crear_buffer(0));
     }
     free(datos);
