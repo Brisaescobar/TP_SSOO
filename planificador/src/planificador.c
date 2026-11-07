@@ -20,7 +20,8 @@ t_list*  lista_blocked;
 t_list*  lista_cores;
 
 pthread_mutex_t mutex_placa = PTHREAD_MUTEX_INITIALIZER;  // fd_placa se comparte entre hilos
-static _Atomic uint32_t proximo_jid = 1;
+pthread_mutex_t mutex_storage = PTHREAD_MUTEX_INITIALIZER;  // fd_storage se comparte entre hilos
+_Atomic uint32_t proximo_jid = 1;
 
 
 
@@ -32,6 +33,11 @@ pthread_mutex_t mutex_blocked = PTHREAD_MUTEX_INITIALIZER;
 t_algoritmo algoritmo_planificacion;
 int quantum_rr;
 int grado_multiprogramacion;
+double estimacion_inicial = 10000;
+double hrrn_alfa = 0.5;
+char*  path_datos = "./";
+int    retardo_loader = 0;
+char*  path_reportes = "reportes.log";
 
 static bool  crear_job_en_placa(t_job* job);
 static void* hilo_quantum(void* arg);
@@ -56,9 +62,9 @@ lista_cores = list_create();
 pthread_mutex_init(&mutex_lista_cores, NULL);    
 sem_init(&sem_cores_disponibles, 0, 0);
 
-//Inicializar listas y sincronización
+//Inicializar el mutex
 pthread_mutex_init(&mutex_lista_cores, NULL);    
-sem_init(&sem_cores_disponibles, 0, 0);
+
 
 t_config* config = config_create(argv[1]);
 
@@ -83,6 +89,18 @@ if (config != NULL &&
     algoritmo_str  = config_get_string_value(config, "ALGORITMO_PLANIFICACION");
     quantum_rr              = config_get_int_value(config, "RR_QUANTUM");
     grado_multiprogramacion = config_get_int_value(config, "GRADO_MULTIPROGRAMACION");
+    
+    // parametros para hrrn (si faltan, quedan los valores por defecto)
+    if (config_has_property(config, "ESTIMACION_INICIAL"))
+        estimacion_inicial = config_get_double_value(config, "ESTIMACION_INICIAL");
+    if (config_has_property(config, "HRRN_ALFA"))
+        hrrn_alfa = config_get_double_value(config, "HRRN_ALFA");
+    if (config_has_property(config, "PATH_DATOS"))
+        path_datos = config_get_string_value(config, "PATH_DATOS");
+    if (config_has_property(config, "RETARDO_LOADER"))
+        retardo_loader = config_get_int_value(config, "RETARDO_LOADER");
+    if (config_has_property(config, "PATH_REPORTES"))
+        path_reportes = config_get_string_value(config, "PATH_REPORTES");
 
     // Crear el logger y verificarlo
     t_log_level nivel = log_level_from_string(log_level_str);
@@ -128,6 +146,7 @@ if (config != NULL &&
     sem_init(&sem_grado, 0, grado_multiprogramacion);
     sem_init(&sem_cores_disponibles, 0, 0);
 
+    iniciar_servicios();         // Loader, Labeler y Logger (un hilo y una cola cada uno)
     pthread_t hilo_lp, hilo_cp;
     pthread_create(&hilo_lp, NULL, planificador_largo_plazo, NULL);
     pthread_detach(hilo_lp);
@@ -162,6 +181,7 @@ t_job* crear_job(uint32_t jid, const char* path_pseudocodigo) {
 
     job->contexto.jid = jid;                 // los registros ya quedan en 0 por el calloc
     job->path_pseudocodigo = strdup(path_pseudocodigo);
+    job->estimacion = estimacion_inicial;
     job->estado = JOB_NEW;
     job->ts_creacion = ahora;
     job->ts_ultimo_cambio = ahora;           // desde aca empieza a contar el tiempo en job_NEW
@@ -192,10 +212,12 @@ void finalizar_job(t_job* job, const char* motivo) {
         job->cant_page_faults, job->cant_ready_a_exec);
 
     // TODO: avisar a la Placa (op. finalizar Job con el JID), con el mutex del socket
-    // enviar_finalizar_job_a_placa(jid);
+    placa_finalizar_job(jid); 
 
     sem_post(&sem_grado);            // libera el cupo de multiprogramación
 
+    if (job->asignaciones != NULL)
+        list_destroy_and_destroy_elements(job->asignaciones, free);
     free(job->path_pseudocodigo);
     free(job);
 }
@@ -295,6 +317,13 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
     if (anterior == JOB_READY) job->t_acum_ready += delta;
     if (anterior == JOB_READY && nuevo == JOB_EXEC) job->cant_ready_a_exec++;
 
+     // HRRN: al terminar una rafaga se estima la proxima
+    if (nuevo == JOB_EXEC) job->ts_inicio_exec = ahora;
+    if (anterior == JOB_EXEC) {
+        double real = (ahora >= job->ts_inicio_exec) ? (double)(ahora - job->ts_inicio_exec) : 0;
+        job->estimacion = hrrn_alfa * real + (1.0 - hrrn_alfa) * job->estimacion;
+    }
+
     sacar_de_cola(job);          // mutex nunca anidados
     job->estado = nuevo;
     job->ts_ultimo_cambio = ahora;
@@ -303,6 +332,15 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
     log_info(logger, "## (%u) Pasa del estado %s al estado %s",
              job->contexto.jid, estado_a_string(anterior), estado_a_string(nuevo));
 }
+
+// Pasa el Job de BLOCKED a READY. Si la operación trabajó sobre memoria del Job
+// (frags != NULL), antes se deslockean sus páginas en la Placa.
+void desbloquear_job(t_job* job, t_list* frags) {
+    if (frags != NULL) placa_deslockear(job->contexto.jid);
+    cambiar_estado(job, JOB_READY);
+    sem_post(&sem_ready);
+}
+
 //---------------------------HILOS---------------------------
 void* planificador_largo_plazo(void* arg) {
     while (1) {
@@ -323,6 +361,32 @@ void* planificador_largo_plazo(void* arg) {
     return NULL;
 }
 
+// Response Ratio = (tiempo de espera en READY + estimacion) / estimacion.
+// Se llama con mutex_ready tomado. Ante empate gana el que está primero en la lista (FIFO).
+static t_job* seleccionar_hrrn(void) {
+    t_job* mejor = NULL;
+    double mejor_prioridad = -1;
+    uint64_t ahora = ahora_ms();
+
+    for (int i = 0; i < list_size(lista_ready); i++) {
+        t_job* j = list_get(lista_ready, i);
+
+        // ts_ultimo_cambio es el momento en que el Job entró a READY
+        double espera = (ahora >= j->ts_ultimo_cambio) ? (double)(ahora - j->ts_ultimo_cambio) : 0;
+        double s = j->estimacion > 0 ? j->estimacion : 1;     // evita dividir por 0
+        double prioridad = (espera + s) / s;
+
+        log_info(logger, "## (%u) - Prioridad HRRN calculada: %.4f - Estimación próxima ráfaga: %.2f",
+                 j->contexto.jid, prioridad, j->estimacion);
+
+        if (prioridad > mejor_prioridad) {
+            mejor_prioridad = prioridad;
+            mejor = j;
+        }
+    }
+    return mejor;
+}
+
 static t_job* seleccionar_job_ready(void) {
     t_job* elegido = NULL;
 
@@ -334,7 +398,7 @@ static t_job* seleccionar_job_ready(void) {
             break;
         case ALG_HRRN:
             // TODO:-> recorrer la lista, calcular prioridad y elegir la mayor
-            elegido = list_get(lista_ready, 0);
+            elegido = seleccionar_hrrn();
             break;
     }
     pthread_mutex_unlock(&mutex_ready);
@@ -390,6 +454,7 @@ void* planificador_corto_plazo(void* arg) {
         if (core == NULL) { sem_post(&sem_ready); continue; }
 
         t_job* job = seleccionar_job_ready();
+        if (job == NULL) { liberar_core(core); continue; }   // READY vacía: devolvemos el Core
 
         pthread_mutex_lock(&mutex_lista_cores);
         core->job_actual = job;
@@ -409,7 +474,6 @@ void* planificador_corto_plazo(void* arg) {
     }
     return NULL;
 }
-
 static bool crear_job_en_placa(t_job* job) {
     t_buffer* b = crear_buffer(sizeof(uint32_t) + sizeof(uint32_t) + strlen(job->path_pseudocodigo) + 1);
     agregar_uint32_a_buffer(b, job->contexto.jid);
@@ -451,12 +515,18 @@ static void manejar_desconexion_core(t_core* core) {
     pthread_mutex_lock(&mutex_lista_cores);
     list_remove_element(lista_cores, core);
     t_job* job = core->job_actual;
+    bool estaba_libre = core->libre;
     core->job_actual = NULL;
     pthread_mutex_unlock(&mutex_lista_cores);
 
-    if (job != NULL) {                       // el Job vuelve a READY (enunciado)
+    if (job != NULL) {
+        // El Job vuelve a READY y se deslockean sus páginas (enunciado)
+        placa_deslockear(job->contexto.jid);
         cambiar_estado(job, JOB_READY);
         sem_post(&sem_ready);
+    } else if (estaba_libre) {
+        // Este Core había aportado un cupo a sem_cores_disponibles: lo retiramos
+        sem_trywait(&sem_cores_disponibles);
     }
     close(core->fd);
     // no se hace free(core): el timer de RR todavía podría tener el puntero
@@ -496,6 +566,11 @@ void* atender_core(void* arg) {
         if (p == NULL) { manejar_desconexion_core(core); return NULL; }
 
         t_job* job = core->job_actual;
+        if (job == NULL) {      // paquete tardío de un Core que ya no tiene Job: se ignora
+            log_warning(logger, "Core %u envió op %d sin Job asignado", core->id, p->codigo_operacion);
+            destruir_paquete(p);
+            continue;
+        }
 
         if (p->codigo_operacion == OP_DEVOLVER_JOB) {
             uint32_t jid    = leer_uint32_buffer(p->buffer);
@@ -504,39 +579,61 @@ void* atender_core(void* arg) {
             leer_buffer(p->buffer, &regs, sizeof(regs));
             job->contexto.registros = regs;     // guardar contexto antes de liberar el Core
 
-            if (motivo == FINALIZO) {
-                char* instr = leer_string_buffer(p->buffer);   // "EXIT"
+            switch (motivo) {
+            case FINALIZO: {                    // syscall EXIT
+                char* instr = leer_string_buffer(p->buffer);
                 free(instr);
                 job->cant_syscalls++;
                 log_info(logger, "## (%u) - Solicitó syscall: EXIT", jid);
                 liberar_core(core);
                 finalizar_job(job, "SUCCESS");
-            } else if (motivo == INTERRUPCION || motivo == FIN_QUANTUM) {
+                break;
+            }
+              case BLOQUEADO: {                   // syscall bloqueante: instrucción, tamaño y fragmentos físicos
+                char*    instr    = leer_string_buffer(p->buffer);
+                uint32_t tamanio  = leer_uint32_buffer(p->buffer);
+                uint32_t cantidad = leer_uint32_buffer(p->buffer);
+                t_list*  frags    = NULL;       // NULL = la syscall no toca memoria (ej: DELETE_CHECKPOINT)
+                if (cantidad > 0) {
+                    frags = list_create();
+                    for (uint32_t i = 0; i < cantidad; i++) {
+                        t_frag* f = malloc(sizeof(t_frag));
+                        f->dir_fisica = leer_uint32_buffer(p->buffer);
+                        f->tamanio    = leer_uint32_buffer(p->buffer);
+                        list_add(frags, f);
+                    }
+                }
+                atender_syscall_bloqueante(core, job, instr, tamanio, frags);
+                free(instr);
+                break;
+            }
+            case PAGE_FAULT: {
+                uint32_t pagina = leer_uint32_buffer(p->buffer);
+                atender_page_fault(core, job, pagina);
+                break;
+            }
+            case INTERRUPCION:
+            case FIN_QUANTUM:
                 log_info(logger, "## (%u) - Desalojado por fin de quantum", jid);
                 liberar_core(core);
                 cambiar_estado(job, JOB_READY);
                 sem_post(&sem_ready);
-            } else {
-                log_warning(logger, "(%u) motivo de devolución sin implementar: %u", jid, motivo);
+                break;
+            case ERROR_SYSCALL:                 // el Core no pudo seguir (ej: ALLOC rechazado)
+                liberar_core(core);
+                finalizar_job(job, job->motivo_fin ? job->motivo_fin : "ERROR_SYSCALL");
+                break;
+            default:
+                log_warning(logger, "(%u) motivo de devolución desconocido: %u", jid, motivo);
+                break;
             }
 
-        } else if (p->codigo_operacion == OP_SYSCALL) {
-            uint32_t jid = leer_uint32_buffer(p->buffer);
-            char* linea  = leer_string_buffer(p->buffer);      // "INIT_JOB archivo"
-            char** partes = string_split(linea, " ");
-            job->cant_syscalls++;
-
-            if (strcmp(partes[0], "INIT_JOB") == 0 && partes[1] != NULL) {
-                log_info(logger, "## (%u) - Solicitó syscall: INIT_JOB", jid);
-                crear_job(atomic_fetch_add(&proximo_jid, 1), partes[1]);
-            } else {
-                log_warning(logger, "(%u) syscall sin implementar: %s", jid, linea);
-            }
-            string_array_destroy(partes);
+    } else if (p->codigo_operacion == OP_SYSCALL) {
+            leer_uint32_buffer(p->buffer);                  // jid (ya conocemos el Job por el Core)
+            char* linea = leer_string_buffer(p->buffer);    // "INIT_JOB x" / "ALLOC n" / "FREE dir"
+            atender_syscall_no_bloqueante(core, job, linea);
             free(linea);
-            enviar_a_core(core, crear_paquete(crear_buffer(0), OP_OK));   // el Core espera esto
         }
-
         destruir_paquete(p);
     }
 }

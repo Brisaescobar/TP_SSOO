@@ -1,5 +1,6 @@
 #include <utils/hello.h>
 #include <core.h>
+#include <mmu/mmu.h>
 #include <instrucciones/instrucciones.h>
 
 // ------------------------- 
@@ -10,6 +11,8 @@ t_log*      logger_core  = NULL;
 t_config*   config  = NULL;
 int         planificador = -1;
 int         placa = -1;
+int         respuestas_syscall_ok = 1;
+uint32_t    respuestas_syscall_valor = 0;
 
 t_contexto_job contexto_actual;
 int desalojar = 0;
@@ -21,6 +24,15 @@ pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
 
 sem_t sem_job;
 sem_t sem_respuesta_syscall;
+
+static void atender_respuesta_syscall (t_paquete* paquete, int ok) {
+    respuestas_syscall_ok = ok;
+    respuestas_syscall_valor = 0;
+    if(ok && paquete->buffer->size >= sizeof(uint32_t)) {
+        respuestas_syscall_valor = leer_uint32_buffer(paquete->buffer);
+    }
+    sem_post(&sem_respuesta_syscall);
+}
 
 // ------------------------- 
 //  Hilo que escucha al planificador
@@ -60,9 +72,11 @@ static void* hilo_escucha_planificador (void* arg) {
             break;
         case OP_INTERRUPCION: atender_interrupcion(paquete);
             break;
-        case OP_OK: sem_post(&sem_respuesta_syscall);
+        case OP_OK: atender_respuesta_syscall(paquete, 1);
             break;
-        default:log_debug(logger_core, "PAquete inesperado: %d", paquete->codigo_operacion);
+        case OP_ERROR: atender_respuesta_syscall(paquete, 0);
+            break;
+        default:log_debug(logger_core, "Paquete inesperado: %d", paquete->codigo_operacion);
             break;
         }
 
@@ -120,6 +134,7 @@ int main(int argc, char* argv[]) {
 
     handshake_cliente(placa, CORE, logger_core);
     log_info(logger_core, "## Conectado a Placa exitosamente");
+    mmu_inicializar();
 
 
     t_buffer* buffer = crear_buffer(sizeof(uint32_t));
@@ -150,6 +165,7 @@ int main(int argc, char* argv[]) {
         if (!core_activo) break;       // el planificador se desconecto
 
         desalojar = 0;
+        mmu_ceder_paginas();
         ciclo_instruccion();
     }
 
