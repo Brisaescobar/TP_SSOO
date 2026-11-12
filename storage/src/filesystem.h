@@ -46,4 +46,5 @@ int leer_checkpoint(const char* ruta, t_layout l, const char* nombre, uint32_t c
 int eliminar_checkpoint(const char* ruta, t_layout l, const char* nombre);
 void filesystem_set_logger(t_log* logger);
 void filesystem_set_retardo_bloque(uint32_t ms);
+void filesystem_recuperar(const char* ruta, t_layout l, t_log* log);
 #endif
