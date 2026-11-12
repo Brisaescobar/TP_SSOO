@@ -857,9 +857,9 @@ void* atender_cliente(void* arg){
 		if (paquete == NULL) break;
 
 		switch (paquete->codigo_operacion) {
-		/*case OP_CREAR_JOB:	//AGREGAR A UTILS.H se fue en el merge parece
+		case OP_CREAR_JOB:	//AGREGAR A UTILS.H se fue en el merge parece
 			atender_crear_job(paquete, socket_cliente_local, logger);
-			break;*/
+			break;
 		case OP_FETCH_INSTRUCCION:
 			atender_fetch(paquete, socket_cliente_local, logger);
 			break;
@@ -882,6 +882,12 @@ void* atender_cliente(void* arg){
             enviar_paquete(crear_paquete(crear_buffer(0), ok ? OP_OK : OP_ERROR), socket_cliente_local);
             break;
         }*/
+        case OP_TAM_PAGINA: {
+            t_buffer* b = crear_buffer(sizeof(uint32_t));
+            agregar_uint32_a_buffer(b, tam_pagina_global);
+            enviar_paquete(crear_paquete(b, OP_OK), socket_cliente_local);
+            break;
+        }
 
         case OP_OBTENER_MARCO: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
