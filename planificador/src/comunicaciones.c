@@ -56,8 +56,13 @@ bool placa_leer(uint32_t jid, uint32_t dir_fisica, uint32_t tamanio, void* desti
     agregar_uint32_a_buffer(b, tamanio);
     t_paquete* r = rpc(fd_placa, &mutex_placa, crear_paquete(b, OP_LEER_MEMORIA));
 
-    if (r == NULL || r->codigo_operacion != OP_OK || r->buffer->size < tamanio) {
+    if (r == NULL || r->codigo_operacion != OP_OK || r->buffer->size < sizeof(uint32_t) + tamanio) {
         if (r) destruir_paquete(r);
+        return false;
+    }
+    uint32_t longitud = leer_uint32_buffer(r->buffer);
+    if (longitud != tamanio) {
+        destruir_paquete(r);
         return false;
     }
     leer_buffer(r->buffer, destino, tamanio);

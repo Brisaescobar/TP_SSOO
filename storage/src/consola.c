@@ -8,7 +8,7 @@
 #include "consola.h"
 #include <ctype.h>
 #include <stdint.h>
-
+#include "solicitudes.h"
 static void comando_info(const char* ruta_volumen) {
     char firma[12];
     uint32_t tam_bloque, cant_bloques, bloques_dir;
@@ -61,8 +61,10 @@ static void comando_write(const char* ruta, t_layout layout, const char* nombre,
         printf("Contenido invalido: hexadecimal de cantidad par, hasta 20 bytes\n");
         return;
     }
-
-    if (guardar_checkpoint(ruta, layout, nombre, datos, cantidad) == 0) {
+    pthread_mutex_lock(&mutex_fs);
+    int r = guardar_checkpoint(ruta, layout, nombre, datos, cantidad);
+    pthread_mutex_unlock(&mutex_fs);
+    if (r == 0) {
         printf("OK: %s guardado (%d bytes)\n", nombre, cantidad);
     } else {
         printf("Error al guardar %s\n", nombre);

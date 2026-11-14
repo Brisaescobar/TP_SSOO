@@ -247,18 +247,32 @@ static int cantidad_argumentos(const char* op) {
     return -1;
 }
 
-
-
-
 // ----------------------------
 // EJECUTAR INSTRUCCION
 // ----------------------------
 
 void ejecutar_instruccion(char* instruccion) {
     //DECODE
-    char* linea = string_duplicate(instruccion);
-    string_trim(&linea);
-    char** partes = string_split(linea, " ");
+    int cant_tokens = 0;
+    char** partes = tokenizar(instruccion, &cant_tokens);
+
+    if (cant_tokens == 0) {
+        string_array_destroy(partes);
+        return;
+    }
+
+    char* linea = string_duplicate(partes[0]);
+    for (int i = 1; i < cant_tokens; i++) string_append_with_format(&linea, " %s", partes[i]);
+
+    int args_esperados = cantidad_argumentos(partes[0]);
+    if (args_esperados < 0 || cant_tokens - 1 < args_esperados) {
+        log_error(logger_core, "## JID: %u - Instruccion invalida: %s", contexto_actual.jid, linea);
+        string_array_destroy(partes);
+        free(linea);
+        devolver_job_simple((uint8_t)ERROR_SYSCALL);
+        return;
+    }
+
     char* params = strchr(linea, ' ');
 
     log_info(logger_core, "## JID: %u - Ejecutando: %s - %s",
