@@ -97,7 +97,7 @@ uint32_t cantidad_entradas_directorio(t_layout l) {
 int leer_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, t_entrada_dir* entrada) {
     FILE* f = fopen(ruta, "rb");
     if (f == NULL) return -1;
-
+    usleep(retardo_bloque_ms * 1000);   // acceso al directorio
     long posicion = (long) l.inicio_directorio * l.tam_bloque + (long) indice * TAM_ENTRADA_DIR;
     fseek(f, posicion, SEEK_SET);
 
@@ -117,7 +117,7 @@ int leer_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, t_ent
 int leer_fat(const char* ruta, t_layout l, uint32_t** fat) {
     FILE* f = fopen(ruta, "rb");
     if (f == NULL) return -1;
-
+    usleep(retardo_bloque_ms * 1000);   // acceso a la FAT
     *fat = malloc(l.cant_bloques * sizeof(uint32_t));
     if (*fat == NULL) {
         fclose(f);
@@ -146,7 +146,7 @@ uint32_t buscar_bloque_libre(const uint32_t* fat, t_layout l) {
 int escribir_fat(const char* ruta, t_layout l, const uint32_t* fat) {
     FILE* f = fopen(ruta, "r+b");
     if (f == NULL) return -1;
-
+    usleep(retardo_bloque_ms * 1000);   // acceso a la FAT
     fseek(f, (long)l.inicio_fat * l.tam_bloque, SEEK_SET);
     size_t escritos = fwrite(fat, sizeof(uint32_t), l.cant_bloques, f);
     fflush(f);
@@ -199,7 +199,7 @@ int buscar_entrada_libre(const char* ruta, t_layout l) {
 int escribir_entrada_directorio(const char* ruta, t_layout l, uint32_t indice, const t_entrada_dir* entrada) {
     FILE* f = fopen(ruta, "r+b");
     if (f == NULL) return -1;
-
+    usleep(retardo_bloque_ms * 1000);   // acceso al directorio
     char buf[TAM_ENTRADA_DIR] = {0};
     buf[0] = entrada->estado;
     strncpy(buf + 1, entrada->nombre, 23);
