@@ -688,13 +688,13 @@ static t_list* cargar_instrucciones(char* ruta){    //bien
 	ssize_t leidos;
 
 	while ((leidos = getline(&linea, &capacidad, archivo)) != -1) {
-		if (leidos > 0 && linea[leidos - 1] == '\n') linea[leidos - 1] = '\0';
-		list_add(lineas, string_duplicate(linea));
+		if (leidos > 0 && linea[leidos - 1] == '\n') linea[leidos - 1] = '\0'; //cambio el '\n' por el '\0'
+		list_add(lineas, string_duplicate(linea)); //voy añadiendo las lineas a la lista
 	}
 
 	free(linea);
 	fclose(archivo);
-	return lineas;
+	return lineas; // devuelvo la lista con las lineas
 }
 
 
@@ -710,12 +710,12 @@ static void atender_crear_job(t_paquete* paquete, int socket_cliente_local, t_lo
 	if (lineas != NULL) {
 		char* clave = string_itoa(jid);
 		pthread_mutex_lock(&mutex_jobs);
-		dictionary_put(jobs_instrucciones, clave, lineas);
+		dictionary_put(jobs_instrucciones, clave, lineas); // en el diccionario cargo las lineas identificandolas por el JID del job
 		pthread_mutex_unlock(&mutex_jobs);
 		free(clave);
 
 
-        crear_tabla_paginas_job(jid, ruta, logger);
+        crear_tabla_paginas_job(jid, ruta, logger); //Creo la tabla, 
         respuesta = OP_OK;
 		log_info(logger, "## JID: %u - Job Creado", jid);
 
@@ -739,9 +739,9 @@ static void atender_fetch(t_paquete* paquete, int socket_cliente_local, t_log* l
 	char* instruccion = NULL;
 	pthread_mutex_lock(&mutex_jobs);
 	t_list* lineas = dictionary_get(jobs_instrucciones, clave);
-	if (lineas != NULL && pc < (uint32_t) list_size(lineas))
-		instruccion = string_duplicate(list_get(lineas, pc));
-	pthread_mutex_unlock(&mutex_jobs);
+	if (lineas != NULL && pc < (uint32_t) list_size(lineas))    // si el pc sea menor a la cantidad de lineas
+		instruccion = string_duplicate(list_get(lineas, pc)); //obtengo la instruccion
+	pthread_mutex_unlock(&mutex_jobs); //libero el recurso
 	free(clave);
 
 	if (instruccion == NULL) {
@@ -846,8 +846,8 @@ void* atender_cliente(void* arg){
 	
 	default:
 
-		log_warning(logger, "El handshake recibido no encaja con ninguna operacion conocida!");
-		log_info(logger,"Asumo que ya lo atendi"); //despues borro esto!
+		log_warning(logger, "El handshake recibido no encaja con ninguna operacion conocida! Solo deben conectarse Core y Planificador");
+		//log_info(logger,"Asumo que ya lo atendi"); //despues borro esto!
 		return NULL;
 		//break;
 	}
@@ -857,14 +857,14 @@ void* atender_cliente(void* arg){
 		if (paquete == NULL) break;
 
 		switch (paquete->codigo_operacion) {
-		/*case OP_CREAR_JOB:	//AGREGAR A UTILS.H se fue en el merge parece
+		case OP_CREAR_JOB:	//AGREGAR A UTILS.H se fue en el merge parece
 			atender_crear_job(paquete, socket_cliente_local, logger);
-			break;*/
+			break;
 		case OP_FETCH_INSTRUCCION:
 			atender_fetch(paquete, socket_cliente_local, logger);
 			break;
 
-        /*case OP_ALLOC: {
+        case OP_ASIGNAR_ESPACIO: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
             uint32_t tam = leer_uint32_buffer(paquete->buffer);
             int32_t dir_logica = asignar_espacio_job(jid, tam, logger);
@@ -873,15 +873,15 @@ void* atender_cliente(void* arg){
             agregar_int32_a_buffer(buffer, dir_logica);
             enviar_paquete(crear_paquete(buffer, (dir_logica >= 0) ? OP_OK : OP_ERROR), socket_cliente_local);
             break;
-        }*/
+        }
 
-        /*case OP_FREE: {
+        case OP_LIBERAR_ESPACIO: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
             uint32_t dir_logica = leer_uint32_buffer(paquete->buffer);
             bool ok = liberar_espacio_job(jid, dir_logica, logger);
             enviar_paquete(crear_paquete(crear_buffer(0), ok ? OP_OK : OP_ERROR), socket_cliente_local);
             break;
-        }*/
+        }
 
         case OP_OBTENER_MARCO: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
@@ -899,13 +899,13 @@ void* atender_cliente(void* arg){
             break;
         }
 
-        /*case OP_CARGAR_PAGINA: {
+        case OP_CARGAR_PAGINA: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
             uint32_t nro_pag = leer_uint32_buffer(paquete->buffer);
             bool ok = cargar_pagina_a_ram(jid, nro_pag, logger);
             enviar_paquete(crear_paquete(crear_buffer(0), ok ? OP_OK : OP_ERROR), socket_cliente_local);
             break;
-        }*/
+        }
 
         case OP_LEER_MEMORIA: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
@@ -942,7 +942,7 @@ void* atender_cliente(void* arg){
             break;
         }
 
-        /*case OP_DESLOCKEAR: {
+        case OP_DESLOCKEAR_PAGINAS: {
             uint32_t jid = leer_uint32_buffer(paquete->buffer);
             deslockear_paginas_job(jid, logger);
             enviar_paquete(crear_paquete(crear_buffer(0), OP_OK), socket_cliente_local);
@@ -954,8 +954,14 @@ void* atender_cliente(void* arg){
             finalizar_job_memoria(jid, logger);
             enviar_paquete(crear_paquete(crear_buffer(0), OP_OK), socket_cliente_local);
             break;
-        }*/
+        }
 
+        case OP_TAM_PAGINA:{    //nueva OP -> envio el tamaño de una pagina al core
+            t_buffer* buffer = crear_buffer(sizeof(uint32_t));
+            agregar_int32_a_buffer(buffer, tam_pagina_global);
+            enviar_paquete(crear_paquete(buffer, OP_OK), socket_cliente_local);
+            break;
+        }
 
 		default:
 			log_warning(logger, "Operacion desconocida: %d", paquete->codigo_operacion);

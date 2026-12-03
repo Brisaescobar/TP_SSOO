@@ -38,6 +38,7 @@ typedef enum {
     OP_DESPACHAR_JOB       = 10,
     OP_DEVOLVER_JOB        = 11,
     OP_INTERRUPCION        = 12,
+    OP_CREAR_JOB           = 13,
     OP_FETCH_INSTRUCCION   = 20,
     OP_TAM_PAGINA          = 21,
     OP_OBTENER_MARCO       = 22,
@@ -46,6 +47,15 @@ typedef enum {
     OP_ESCRIBIR_MEMORIA    = 25,
     OP_DESLOCKEAR_PAGINAS  = 26,
     OP_SYSCALL             = 30,
+
+    OP_ASIGNAR_ESPACIO     = 40,    //JOB
+    OP_LIBERAR_ESPACIO     = 41,    //JOB
+    OP_CARGAR_PAGINA       = 42,
+    OP_FINALIZAR_JOB       = 43,
+ 
+    OP_GUARDAR_CHECKPOINT  = 50,
+    OP_CARGAR_CHECKPOINT   = 51,
+    OP_ELIMINAR_CHECKPOINT = 52,
 
 } t_cod_operacion;
 
