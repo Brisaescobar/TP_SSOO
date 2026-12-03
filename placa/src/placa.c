@@ -533,20 +533,22 @@ bool cargar_pagina_a_ram(uint32_t jid, uint32_t nro_pagina, t_log* logger) {    
                  marco_v, jid_v, victima->nro_pagina);
 
         //Si la página víctima está modificada (M=1), bajarla al Offload
-        pthread_mutex_lock(&mutex_offload);
-        usleep(retardo_offload_global * 1000);
-        fseek(archivo_offload, victima->posicion_offload, SEEK_SET);
-        fwrite((char*)memoria_usuario + (marco_v * tam_pagina_global), tam_pagina_global, 1, archivo_offload);
-		//la pagina se encuentra en esta direccion: (char*)memoria_usuario + (marco_v * tam_pagina_global) -> cargo al offload
-        fflush(archivo_offload);
-        pthread_mutex_unlock(&mutex_offload);
+        if(victima->modificado){
+            pthread_mutex_lock(&mutex_offload);
+            usleep(retardo_offload_global * 1000);
+            fseek(archivo_offload, victima->posicion_offload, SEEK_SET);
+            fwrite((char*)memoria_usuario + (marco_v * tam_pagina_global), tam_pagina_global, 1, archivo_offload);
+		    //la pagina se encuentra en esta direccion: (char*)memoria_usuario + (marco_v * tam_pagina_global) -> cargo al offload
+            fflush(archivo_offload);
+            pthread_mutex_unlock(&mutex_offload);
 
-        log_info(logger, "## JID: %u - Bajada al Offload - Página: %u", jid_v, victima->nro_pagina);
+            log_info(logger, "## JID: %u - Bajada al Offload - Página: %u", jid_v, victima->nro_pagina);
 
-        victima->presente = false;
-        victima->modificado = false;
-        victima->lockeada = false;
-
+            victima->presente = false;
+            victima->modificado = false;
+            victima->lockeada = false;
+        }
+        
         marco_libre = marco_v;
     }
 
