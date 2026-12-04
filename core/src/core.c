@@ -146,7 +146,7 @@ int main(int argc, char* argv[]) {
         log_info(logger_core, "## Paquete enviado y recibido correctamente");
         destruir_paquete(respuesta);
     } else {
-        log_error(logger_core, "## Error: No llego la respuesta Marta");
+        log_error(logger_core, "## Error: No llego la respuesta");
     }
 
     // ------------------------- 
