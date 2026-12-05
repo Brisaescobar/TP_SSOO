@@ -50,8 +50,8 @@ void mmu_leer(t_list* fragmentos, void* destino) {
     uint32_t escritos = 0;
     for (int i = 0; i < list_size(fragmentos); i++) {
         t_fragmento* fragmento = list_get(fragmentos, i);
-            log_info(logger_core, "## JID: %u - Acción: Lectura - Direccion Fisica: %u - Tamaño: %u",
-                contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
+        log_info(logger_core, "## JID: %u - Acción: Lectura - Dirección Física: %u - Tamaño: %u",
+                 contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio);
 
         placa_leer(contexto_actual.jid, fragmento->dir_fisica, fragmento->tamanio, (char*)destino + escritos);
         escritos += fragmento->tamanio;
