@@ -64,6 +64,12 @@ typedef struct {
     uint64_t seq; 
 } t_args_quantum;
 
+typedef enum { 
+    ST_OK, 
+    ST_ERROR,
+    ST_CAIDO 
+} t_res_storage;
+
 
 // COLAS POR ESTADO
 extern t_queue* cola_new;        // FIFO hacia READY
@@ -119,9 +125,11 @@ void placa_deslockear(uint32_t jid);
 void placa_finalizar_job(uint32_t jid);
 bool leer_fragmentos(uint32_t jid, t_list* frags, void* destino);
 bool escribir_fragmentos(uint32_t jid, t_list* frags, void* datos, uint32_t tam_datos);
-bool storage_guardar(const char* nombre, void* datos, uint32_t tamanio);
-bool storage_cargar(const char* nombre, void** datos, uint32_t* tamanio);
-bool storage_eliminar(const char* nombre);
+extern char* storage_ip;
+extern char* storage_puerto;
+t_res_storage storage_guardar(const char* nombre, void* datos, uint32_t tamanio);
+t_res_storage storage_cargar(const char* nombre, void** datos, uint32_t* tamanio);
+t_res_storage storage_eliminar(const char* nombre);
 
 //syscalls
 void atender_syscall_no_bloqueante(t_core* core, t_job* job, const char* linea);

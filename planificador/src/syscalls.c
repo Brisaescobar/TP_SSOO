@@ -94,23 +94,35 @@ static void* hilo_checkpoint(void* arg) {
 
     if (strcmp(a->syscall, "SAVE_CHECKPOINT") == 0) {
         void* datos = malloc(a->tamanio ? a->tamanio : 1);
-        bool ok = leer_fragmentos(jid, a->frags, datos) && storage_guardar(a->nombre, datos, a->tamanio);
+        bool leido = leer_fragmentos(jid, a->frags, datos);
+        t_res_storage rs = leido ? storage_guardar(a->nombre, datos, a->tamanio) : ST_ERROR;
         free(datos);
-        if (!ok) error = "FALTA_DE_ESPACIO_STORAGE";
+        if (!leido){
+            error = "ERROR_LECTURA_MEMORIA";}
+        else if (rs == ST_CAIDO){
+            error = "STORAGE_NO_DISPONIBLE";}
+        else if (rs == ST_ERROR){
+            error = "FALTA_DE_ESPACIO_STORAGE";}
+        
 
     } else if (strcmp(a->syscall, "LOAD_CHECKPOINT") == 0) {
         void* datos = NULL;
         uint32_t tam = 0;
-        bool ok = storage_cargar(a->nombre, &datos, &tam);
-        if (ok) {
+        t_res_storage rs = storage_cargar(a->nombre, &datos, &tam);
+        if (rs == ST_OK) {
             uint32_t n = tam < a->tamanio ? tam : a->tamanio;
-            ok = escribir_fragmentos(jid, a->frags, datos, n);
+            bool ok = escribir_fragmentos(jid, a->frags, datos, n);
             free(datos);
+            if (!ok) error = "ERROR_ESCRITURA_MEMORIA";
+        } else if (rs == ST_CAIDO) {
+            error = "STORAGE_NO_DISPONIBLE";
+        } else {
+            error = "CHECKPOINT_INEXISTENTE";
         }
-        if (!ok) error = "CHECKPOINT_INEXISTENTE";
 
     } else if (strcmp(a->syscall, "DELETE_CHECKPOINT") == 0) {
-        storage_eliminar(a->nombre);   // si no existe, NO se finaliza el Job
+        t_res_storage rs = storage_eliminar(a->nombre);   // si no existe (ST_ERROR) NO se finaliza el Job
+        if (rs == ST_CAIDO) error = "STORAGE_NO_DISPONIBLE";
     }
 
     if (error == NULL) {
