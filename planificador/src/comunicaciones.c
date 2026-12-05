@@ -133,32 +133,92 @@ bool escribir_fragmentos(uint32_t jid, t_list* frags, void* datos, uint32_t tam_
 
 // ---------------------------- STORAGE ----------------------------
 
-bool storage_guardar(const char* nombre, void* datos, uint32_t tamanio) {
+#define STORAGE_REINTENTOS 10
+#define STORAGE_ESPERA_MS  500
+
+// Conecta al Storage SIN abortar (crear_conexion de utils hace abort() si falla).
+static int conectar_storage(void) {
+    struct addrinfo hints, *info;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(storage_ip, storage_puerto, &hints, &info) != 0) return -1;
+
+    int fd = socket(info->ai_family, info->ai_socktype, info->ai_protocol);
+    if (fd == -1) { freeaddrinfo(info); return -1; }
+    if (connect(fd, info->ai_addr, info->ai_addrlen) == -1) {
+        close(fd); freeaddrinfo(info); return -1;
+    }
+    freeaddrinfo(info);
+
+    int32_t hs = PLANIFICADOR, res = -1;
+    if (send(fd, &hs, sizeof(hs), MSG_NOSIGNAL) != sizeof(hs) ||
+        recv(fd, &res, sizeof(res), MSG_WAITALL) != sizeof(res) || res != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// Pedido/respuesta al Storage. Si la conexión está caída, reintenta reconectando.
+// Devuelve NULL solo si el Storage no estuvo disponible tras todos los reintentos.
+// Destruye 'body'.
+static t_paquete* rpc_storage(t_buffer* body, t_cod_operacion op) {
+    t_paquete* r = NULL;
+
+    pthread_mutex_lock(&mutex_storage);
+    for (int i = 0; i < STORAGE_REINTENTOS && r == NULL; i++) {
+        if (fd_storage < 0) {
+            fd_storage = conectar_storage();
+            if (fd_storage < 0) { usleep(STORAGE_ESPERA_MS * 1000); continue; }
+            log_warning(logger, "Reconectado al Storage");
+        }
+        t_buffer* copia = crear_buffer(body->size);     // enviar_paquete destruye el buffer: se manda una copia
+        memcpy(copia->stream, body->stream, body->size);
+        copia->offset = body->size;
+        enviar_paquete(crear_paquete(copia, op), fd_storage);
+
+        r = recibir_paquete(fd_storage);
+        if (r == NULL) { close(fd_storage); fd_storage = -1; }
+    }
+    pthread_mutex_unlock(&mutex_storage);
+
+    destruir_buffer(body);
+    return r;
+}
+
+static t_res_storage clasificar_respuesta(t_paquete* r) {
+    if (r == NULL) return ST_CAIDO;
+    t_res_storage res = (r->codigo_operacion == OP_OK) ? ST_OK : ST_ERROR;
+    destruir_paquete(r);
+    return res;
+}
+
+t_res_storage storage_guardar(const char* nombre, void* datos, uint32_t tamanio) {
     t_buffer* b = crear_buffer(sizeof(uint32_t) + strlen(nombre) + 1 + sizeof(uint32_t) + tamanio);
     agregar_string_a_buffer(b, (char*)nombre);
     agregar_uint32_a_buffer(b, tamanio);
     agregar_a_buffer(b, datos, tamanio);
-    return respuesta_ok(rpc(fd_storage, &mutex_storage, crear_paquete(b, OP_GUARDAR_CHECKPOINT)));
+    return clasificar_respuesta(rpc_storage(b, OP_GUARDAR_CHECKPOINT));
 }
 
-bool storage_cargar(const char* nombre, void** datos, uint32_t* tamanio) {
+t_res_storage storage_cargar(const char* nombre, void** datos, uint32_t* tamanio) {
     t_buffer* b = crear_buffer(sizeof(uint32_t) + strlen(nombre) + 1);
     agregar_string_a_buffer(b, (char*)nombre);
-    t_paquete* r = rpc(fd_storage, &mutex_storage, crear_paquete(b, OP_CARGAR_CHECKPOINT));
+    t_paquete* r = rpc_storage(b, OP_CARGAR_CHECKPOINT);
 
-    if (r == NULL || r->codigo_operacion != OP_OK) {
-        if (r) destruir_paquete(r);
-        return false;
-    }
+    if (r == NULL) return ST_CAIDO;
+    if (r->codigo_operacion != OP_OK) { destruir_paquete(r); return ST_ERROR; }
+
     *tamanio = leer_uint32_buffer(r->buffer);
     *datos = malloc(*tamanio ? *tamanio : 1);
     leer_buffer(r->buffer, *datos, *tamanio);
     destruir_paquete(r);
-    return true;
+    return ST_OK;
 }
 
-bool storage_eliminar(const char* nombre) {
+t_res_storage storage_eliminar(const char* nombre) {
     t_buffer* b = crear_buffer(sizeof(uint32_t) + strlen(nombre) + 1);
     agregar_string_a_buffer(b, (char*)nombre);
-    return respuesta_ok(rpc(fd_storage, &mutex_storage, crear_paquete(b, OP_ELIMINAR_CHECKPOINT)));
+    return clasificar_respuesta(rpc_storage(b, OP_ELIMINAR_CHECKPOINT));
 }
