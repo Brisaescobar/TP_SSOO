@@ -543,11 +543,11 @@ bool cargar_pagina_a_ram(uint32_t jid, uint32_t nro_pagina, t_log* logger) {    
             pthread_mutex_unlock(&mutex_offload);
 
             log_info(logger, "## JID: %u - Bajada al Offload - Página: %u", jid_v, victima->nro_pagina);
-
-            victima->presente = false;
-            victima->modificado = false;
-            victima->lockeada = false;
         }
+                 
+        victima->presente = false;
+        victima->modificado = false;
+        victima->lockeada = false;
         
         marco_libre = marco_v;
     }
