@@ -92,12 +92,17 @@ if (access(ruta_volumen, F_OK) != 0) {
 filesystem_recuperar(ruta_volumen, layout, logger_storage);
 int puerto = config_get_int_value(config, "PUERTO_ESCUCHA");
     int socket_escucha = socket(AF_INET, SOCK_STREAM, 0);
+int reuse = 1;
+setsockopt(socket_escucha, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
     struct sockaddr_in direccion;
     direccion.sin_family = AF_INET;
     direccion.sin_addr.s_addr = INADDR_ANY;
     direccion.sin_port = htons(puerto);
 
-bind(socket_escucha, (struct sockaddr*)&direccion, sizeof(direccion));
+if (bind(socket_escucha, (struct sockaddr*)&direccion, sizeof(direccion)) < 0) {
+    log_error(logger_storage, "No se pudo abrir el puerto %d", puerto);
+    return 1;
+}
     listen(socket_escucha, 10);
     printf("Storage esperando conexiones...\n");
     

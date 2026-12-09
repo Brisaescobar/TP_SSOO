@@ -4,6 +4,8 @@
 
 int fd_storage;
 int fd_placa;
+char* storage_ip = NULL;
+char* storage_puerto = NULL;
 
 sem_t sem_new;                       
 sem_t sem_grado; 
@@ -137,6 +139,8 @@ if (config != NULL &&
     fd_storage = crear_conexion(ip_storage, puerto_storage);
     handshake_cliente(fd_storage, PLANIFICADOR, logger);
     log_info(logger, "Conectado al Storage exitosamente");
+    storage_ip     = strdup(ip_storage);       // se guardan para poder reconectar
+    storage_puerto = strdup(puerto_storage);
 
     signal(SIGPIPE, SIG_IGN);    // si un Core se cae, send no mata al Planificador
 
@@ -454,7 +458,7 @@ void* planificador_corto_plazo(void* arg) {
         if (core == NULL) { sem_post(&sem_ready); continue; }
 
         t_job* job = seleccionar_job_ready();
-        if (job == NULL) { liberar_core(core); continue; }   // READY vacía: devolvemos el Core
+        if (job == NULL) { liberar_core(core); continue; }   // READY vacía -> entonces devolvemos el core ;)
 
         pthread_mutex_lock(&mutex_lista_cores);
         core->job_actual = job;
@@ -565,7 +569,10 @@ void* atender_core(void* arg) {
         t_paquete* p = recibir_paquete(core->fd);
         if (p == NULL) { manejar_desconexion_core(core); return NULL; }
 
+        pthread_mutex_lock(&mutex_lista_cores);
         t_job* job = core->job_actual;
+        pthread_mutex_unlock(&mutex_lista_cores);
+        
         if (job == NULL) {      // paquete tardío de un Core que ya no tiene Job: se ignora
             log_warning(logger, "Core %u envió op %d sin Job asignado", core->id, p->codigo_operacion);
             destruir_paquete(p);
