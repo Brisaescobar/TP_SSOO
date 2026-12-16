@@ -60,7 +60,7 @@ char* log_level_str;
 char* algoritmo_str;
 
 
-//Inicializar el mutex
+//inicializar el mutex
 pthread_mutex_init(&mutex_lista_cores, NULL);    
 
 
@@ -100,7 +100,7 @@ if (config != NULL &&
     if (config_has_property(config, "PATH_REPORTES"))
         path_reportes = config_get_string_value(config, "PATH_REPORTES");
 
-    // Crear el logger y verificarlo
+    // crear el logger y verificarlo
     t_log_level nivel = log_level_from_string(log_level_str);
     logger = log_create("planificador.log", "PLANIFICADOR", true, nivel);
     if (logger == NULL) {
@@ -109,7 +109,7 @@ if (config != NULL &&
         exit(EXIT_FAILURE);
     }
 
-    // Decidir el algoritmo
+    // decidir el algoritmo
     if      (strcmp(algoritmo_str, "FIFO") == 0) algoritmo_planificacion = ALG_FIFO;
     else if (strcmp(algoritmo_str, "RR")   == 0) algoritmo_planificacion = ALG_RR;
     else if (strcmp(algoritmo_str, "HRRN") == 0) algoritmo_planificacion = ALG_HRRN;
@@ -175,7 +175,7 @@ static uint64_t ahora_ms(void) {
 //---------------------CREACION DE JOB----------------------//
 
 t_job* crear_job(uint32_t jid, const char* path_pseudocodigo) {
-    t_job* job = calloc(1, sizeof(t_job));   // calloc deja todo en 0 jeje -> registros, contadores y acumuladores
+    t_job* job = calloc(1, sizeof(t_job));   // Calloc deja todo en 0 jeje -> registros, contadores y acumuladores
     if (job == NULL) return NULL;
 
     uint64_t ahora = ahora_ms();
@@ -215,7 +215,7 @@ void finalizar_job(t_job* job, const char* motivo) {
     // TODO: avisar a la Placa (op. finalizar Job con el JID), con el mutex del socket
     placa_finalizar_job(jid); 
 
-    sem_post(&sem_grado);            // libera el cupo de multiprogramación
+    sem_post(&sem_grado);            // libera el cupo de multiprogramacion
 
     if (job->asignaciones != NULL)
         list_destroy_and_destroy_elements(job->asignaciones, free);
@@ -252,7 +252,7 @@ const char* estado_a_string(t_estado_job e) {
     return "?";
 }
 
-// Saca al Job de la estructura del estado en que está. EXIT no tiene cola.
+// saca al Job de la estructura del estado en que esta. EXIT no tiene cola.
 static void sacar_de_cola(t_job* job) {
     switch (job->estado) {
         case JOB_NEW:
@@ -313,7 +313,7 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
     uint64_t delta = (ahora >= job->ts_ultimo_cambio) ? ahora - job->ts_ultimo_cambio : 0;
 
 
-    // Acumular el tiempo que estuvo en el estado que deja
+    // acumular el tiempo que estuvo en el estado que deja
     if (anterior == JOB_NEW)   job->t_acum_new   += delta;
     if (anterior == JOB_READY) job->t_acum_ready += delta;
     if (anterior == JOB_READY && nuevo == JOB_EXEC) job->cant_ready_a_exec++;
@@ -325,7 +325,7 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
         job->estimacion = hrrn_alfa * real + (1.0 - hrrn_alfa) * job->estimacion;
     }
 
-    sacar_de_cola(job);          // mutex nunca anidados
+    sacar_de_cola(job);          // mutex nunca anidados, riesgo race condition
     job->estado = nuevo;
     job->ts_ultimo_cambio = ahora;
     agregar_a_cola(job, nuevo);
@@ -334,8 +334,8 @@ void cambiar_estado(t_job* job, t_estado_job nuevo) {
              job->contexto.jid, estado_a_string(anterior), estado_a_string(nuevo));
 }
 
-// Pasa el Job de BLOCKED a READY. Si la operación trabajó sobre memoria del Job
-// (frags != NULL), antes se deslockean sus páginas en la Placa.
+// Pasa el Job de BLOCKED a READ, si la operacion trabajo sobre memoria del Job
+// (frags != NULL), antes se deslockean sus paginas en la Placa.
 void desbloquear_job(t_job* job, t_list* frags) {
     if (frags != NULL) placa_deslockear(job->contexto.jid);
     cambiar_estado(job, JOB_READY);
@@ -362,7 +362,7 @@ void* planificador_largo_plazo(void* arg) {
     return NULL;
 }
 
-// Response Ratio = (tiempo de espera en READY + estimacion) / estimacion.
+// Response Ratio = (tiempo de espera en READY + estimacion) / estimacion -> verificar q nunca divida por 0.
 // Se llama con mutex_ready tomado. Ante empate gana el que está primero en la lista (FIFO).
 static t_job* seleccionar_hrrn(void) {
     t_job* mejor = NULL;
@@ -455,7 +455,7 @@ void* planificador_corto_plazo(void* arg) {
         if (core == NULL) { sem_post(&sem_ready); continue; }
 
         t_job* job = seleccionar_job_ready();
-        if (job == NULL) { liberar_core(core); continue; }   // READY vacía -> entonces devolvemos el core ;)
+        if (job == NULL) { liberar_core(core); continue; }   // READY vacia -> entonces devolvemos el core ;)
 
         pthread_mutex_lock(&mutex_lista_cores);
         core->job_actual = job;
@@ -521,16 +521,16 @@ static void manejar_desconexion_core(t_core* core) {
     pthread_mutex_unlock(&mutex_lista_cores);
 
     if (job != NULL) {
-        // El Job vuelve a READY y se deslockean sus páginas (enunciado)
+        // El Job vuelve a READY y se deslockean sus paginas (enunciado)
         placa_deslockear(job->contexto.jid);
         cambiar_estado(job, JOB_READY);
         sem_post(&sem_ready);
     } else if (estaba_libre) {
-        // Este Core había aportado un cupo a sem_cores_disponibles: lo retiramos
+        // Este Core habia aportado un cupo a sem_cores_disponibles: lo retiramos
         sem_trywait(&sem_cores_disponibles);
     }
     close(core->fd);
-    // no se hace free(core): el timer de RR todavía podría tener el puntero
+    // no se hace free(core): el timer de RR todavia podria tener el puntero
 }
 
 void registrar_core(int fd) {
@@ -570,7 +570,7 @@ void* atender_core(void* arg) {
         t_job* job = core->job_actual;
         pthread_mutex_unlock(&mutex_lista_cores);
         
-        if (job == NULL) {      // paquete tardío de un Core que ya no tiene Job: se ignora
+        if (job == NULL) {      // paquete tardio de un Core que ya no tiene Job: se ignora
             log_warning(logger, "Core %u envió op %d sin Job asignado", core->id, p->codigo_operacion);
             destruir_paquete(p);
             continue;
@@ -593,7 +593,7 @@ void* atender_core(void* arg) {
                 finalizar_job(job, "SUCCESS");
                 break;
             }
-              case BLOQUEADO: {                   // syscall bloqueante: instrucción, tamaño y fragmentos físicos
+              case BLOQUEADO: {                   // syscall bloqueante: instrucciin, tamaño y fragmentos fisicos
                 char*    instr    = leer_string_buffer(p->buffer);
                 uint32_t tamanio  = leer_uint32_buffer(p->buffer);
                 uint32_t cantidad = leer_uint32_buffer(p->buffer);
