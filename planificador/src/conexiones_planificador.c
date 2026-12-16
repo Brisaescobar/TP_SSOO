@@ -1,7 +1,7 @@
 #include "planificador.h"
 
-// Cada conexión entrante hace su handshake en un hilo propio, así un cliente lento
-// no frena el accept() de los demás Cores.
+// cada conexion entrante hace su handshake en un hilo propio, asi un cliente lento
+// no frena el accept() de los demas Cores.
 static void* atender_conexion(void* arg) {
     int cliente_fd = *(int*) arg;
     free(arg);
