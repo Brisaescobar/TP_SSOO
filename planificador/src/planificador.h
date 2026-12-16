@@ -54,7 +54,7 @@ typedef struct {
     int             fd;
     bool            libre;
     t_job*          job_actual;
-    uint64_t        despachos;      // identifica cada ejecución (para el timer de RR)
+    uint64_t        despachos;      // identifica cada ejecucion (para el timer de RR)
     pthread_mutex_t mutex_envio;
 } t_core;
 
@@ -93,7 +93,7 @@ extern pthread_mutex_t mutex_storage;
 extern _Atomic uint32_t proximo_jid;
 
 extern sem_t sem_new;     // Jobs esperando en NEW
-extern sem_t sem_grado;   // cupos libres de multiprogramación
+extern sem_t sem_grado;   // cupos libres de multiprogramacion
 extern sem_t sem_ready;   // Jobs disponibles en READY (lo usa el corto plazo, paso 6)
 
 // Firmas
