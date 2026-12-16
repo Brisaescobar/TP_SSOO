@@ -1,7 +1,7 @@
 #include "planificador.h"
 
-// Todas las operaciones son pedido/respuesta sobre UN socket por modulo.
-// Como varios hilos del planificador usan el mismo socket, se serializan con un mutex.
+// todas las operaciones son pedido/respuesta sobre UN socket por modulo.
+// como varios hilos del planificador usan el mismo socket, se serializan con un mutex.
 
 static t_paquete* rpc(int fd, pthread_mutex_t* mutex, t_paquete* pedido) {
     pthread_mutex_lock(mutex);
@@ -11,7 +11,7 @@ static t_paquete* rpc(int fd, pthread_mutex_t* mutex, t_paquete* pedido) {
     return r;
 }
 
-// Devuelve true si la respuesta fue OP_OK y libera el paquete
+// devuelve true si la respuesta fue OP_OK y libera el paquete
 static bool respuesta_ok(t_paquete* r) {
     bool ok = (r != NULL && r->codigo_operacion == OP_OK);
     if (r) destruir_paquete(r);
@@ -100,7 +100,7 @@ void placa_finalizar_job(uint32_t jid) {
     respuesta_ok(rpc(fd_placa, &mutex_placa, crear_paquete(b, OP_FINALIZAR_JOB)));
 }
 
-// Lee de la memoria del Job todos los fragmentos, uno a continuación del otro.
+// lee de la memoria del Job todos los fragmentos, uno atras del otro.
 bool leer_fragmentos(uint32_t jid, t_list* frags, void* destino) {
     uint32_t off = 0;
     for (int i = 0; i < list_size(frags); i++) {
@@ -111,7 +111,7 @@ bool leer_fragmentos(uint32_t jid, t_list* frags, void* destino) {
     return true;
 }
 
-// Escribe 'datos' repartiendolos en los fragmentos. Si los datos son menos que
+// escribe datos repartiendolos en los fragmentos, si los datos son menos que
 // la suma de los fragmentos, el resto se completa con ceros.
 bool escribir_fragmentos(uint32_t jid, t_list* frags, void* datos, uint32_t tam_datos) {
     uint32_t off = 0;
@@ -136,7 +136,7 @@ bool escribir_fragmentos(uint32_t jid, t_list* frags, void* datos, uint32_t tam_
 #define STORAGE_REINTENTOS 10
 #define STORAGE_ESPERA_MS  500
 
-// Conecta al Storage SIN abortar (crear_conexion de utils hace abort() si falla).
+// conecta al Storage SIN abortar (crear_conexion de utils hace abort() si falla).
 static int conectar_storage(void) {
     struct addrinfo hints, *info;
     memset(&hints, 0, sizeof(hints));
@@ -160,9 +160,9 @@ static int conectar_storage(void) {
     return fd;
 }
 
-// Pedido/respuesta al Storage. Si la conexión está caída, reintenta reconectando.
-// Devuelve NULL solo si el Storage no estuvo disponible tras todos los reintentos.
-// Destruye 'body'.
+// pedido/respuesta al Storage, si la conexion esta caida, reintenta reconectando.
+// devuelve NULL solo si el Storage no estuvo disponible tras todos los reintentos.
+
 static t_paquete* rpc_storage(t_buffer* body, t_cod_operacion op) {
     t_paquete* r = NULL;
 
