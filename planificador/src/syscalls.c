@@ -1,8 +1,8 @@
 #include "planificador.h"
 
 // ------------------------ SYSCALLS NO BLOQUEANTES ------------------------
-// Llegan por OP_SYSCALL con el Job todavía ejecutando en el Core.
-// Siempre se responde al Core (OP_OK [+ dato] / OP_ERROR) para que continúe.
+// Llegan por OP_SYSCALL con el Job todavia ejecutando en el Core.
+// Siempre se responde al Core (OP_OK [+ dato] / OP_ERROR) para que continue.
 
 static void responder_core(t_core* core, t_cod_operacion op, t_buffer* b) {
     pthread_mutex_lock(&core->mutex_envio);
@@ -53,7 +53,7 @@ void atender_syscall_no_bloqueante(t_core* core, t_job* job, const char* linea) 
             registrar_asignacion(job, dir, tam);
             t_buffer* b = crear_buffer(sizeof(uint32_t));
             agregar_uint32_a_buffer(b, dir);
-            responder_core(core, OP_OK, b);             // dirección lógica asignada
+            responder_core(core, OP_OK, b);             // dirección logica asignada
         } else {
             // Sin espacio en el Offload: el Job tiene que finalizar
             job->motivo_fin = "OUT_OF_MEMORY";
@@ -77,7 +77,7 @@ void atender_syscall_no_bloqueante(t_core* core, t_job* job, const char* linea) 
 }
 
 // ------------------------- SYSCALLS BLOQUEANTES -------------------------
-// Llegan por OP_DEVOLVER_JOB (motivo BLOQUEADO): el Core ya devolvió el contexto.
+// Llegan por OP_DEVOLVER_JOB (motivo BLOQUEADO): el Core ya devolvio el contexto.
 
 typedef struct {
     t_job*   job;
@@ -170,7 +170,7 @@ void atender_syscall_bloqueante(t_core* core, t_job* job, const char* linea,
         a->frags   = frags;
 
         pthread_t h;
-        pthread_create(&h, NULL, hilo_checkpoint, a);   // un hilo por operación: no traba al Core
+        pthread_create(&h, NULL, hilo_checkpoint, a);   // un hilo por operacion: no traba al Core
         pthread_detach(h);
 
     } else {
@@ -199,7 +199,7 @@ static void* hilo_page_fault(void* arg) {
     return NULL;
 }
 
-// El Core ya deslockeó las páginas por su cuenta al devolver el Job.
+// El Core ya deslockeo las paginas por su cuenta al devolver el Job.
 void atender_page_fault(t_core* core, t_job* job, uint32_t pagina) {
     job->cant_page_faults++;
     cambiar_estado(job, JOB_BLOCKED);
